@@ -43,7 +43,7 @@ const COLUMN_ORDER = [
 
 const COLUMN_DEFS = {
     0: 'Official journal names might differ from the name on the list.',
-    1: 'Scientific field(s) of the journal (use the buttons above to select DOAJ and/or SCImago sources)',
+    1: 'Scientific field(s) of the journal (use the dropdown above the column to select the source)',
     2: 'The company or organization that publishes the journal.',
     3: 'Main: For-profit, Non-profit, or University Press.',
     4: 'Revenue model of the publisher: Subscription, Hybrid, OA (Open Access), or OA Diamond (free for authors and readers)',
@@ -88,20 +88,63 @@ const FIELD_MAP = [
     'issn_l',          // 16
 ];
 
-// Sources that have "manual" overrides
-MANUAL_SOURCE_KEYS = ['manual'];
-
-// Sources to consider for "community" mode (journals with manual/curated data)
-COMMUNITY_SOURCES = ['daphnee'];
+// Source display name mapping
+const SOURCE_NAMES = {
+    'doaj': 'DOAJ',
+    'scimago': 'SCImago',
+    'openapc': 'OpenAPC',
+    'pci_friendly': 'PCI Friendly',
+    'apc_dataverse': 'APC Dataverse',
+    'daphnee': 'Daphnée',
+    'manual': 'Manual'
+};
 
 // Active field sources for the FIELD column toggle (both enabled by default)
 let activeFieldSources = new Set(['doaj', 'scimago']);
 
 /**
- * Resolve a multi-source field value to a single value and dates.
+ * Get all source values for a multi-source field.
+ * Returns array of {source, value} objects.
+ */
+function getAllFieldSources(fieldData, columnType) {
+    if (Array.isArray(fieldData)) {
+        return [{source: '', value: fieldData.join(', ')}];
+    }
+
+    if (typeof fieldData === 'string') {
+        return [{source: '', value: fieldData}];
+    }
+
+    if (!fieldData || typeof fieldData !== 'object') {
+        return [{source: '', value: ''}];
+    }
+
+    const keys = Object.keys(fieldData);
+    if (keys.length === 0) {
+        return [{source: '', value: ''}];
+    }
+
+    // For FIELD column (columnType === 'field'), respect active source toggles
+    if (columnType === 'field' && activeFieldSources && activeFieldSources.size > 0) {
+        const filtered = keys
+            .filter(k => activeFieldSources.has(k) && fieldData[k] != null && fieldData[k] !== '');
+        if (filtered.length > 0) {
+            return filtered.map(k => ({source: k, value: typeof fieldData[k] === 'string' ? fieldData[k] : String(fieldData[k])}));
+        }
+        // If no active source has data, fall through to return all keys
+    }
+
+    // For all other columns, return ALL sources including manual
+    return keys
+        .filter(k => fieldData[k] != null && fieldData[k] !== '')
+        .map(k => ({source: k, value: typeof fieldData[k] === 'string' ? fieldData[k] : String(fieldData[k])}));
+}
+
+/**
+ * Resolve a multi-source field value to a single value (fallback for non-inline display).
  * Priority: manual override > community source > auto source > first source.
  */
-function resolveFieldValue(fieldData, valueMode, activeSources = null) {
+function resolveFieldValue(fieldData, valueMode) {
     if (Array.isArray(fieldData)) {
         return {value: fieldData.join(', '), date: ''};
     }
@@ -112,29 +155,6 @@ function resolveFieldValue(fieldData, valueMode, activeSources = null) {
 
     if (!fieldData || typeof fieldData !== 'object') {
         return {value: '', date: ''};
-    }
-
-    // For FIELD column (col index 1), respect active source toggles
-    if (activeSources && activeSources.size > 0) {
-        // Try each active source in order
-        for (const src of activeSources) {
-            if (src in fieldData && fieldData[src] != null && fieldData[src] !== '') {
-                const v = fieldData[src];
-                return {value: typeof v === 'string' ? v : String(v), date: ''};
-            }
-        }
-        // If no active source has a value, return empty
-        return {value: '', date: ''};
-    }
-
-    if (valueMode === 'community') {
-        // Try manual first, then community sources
-        for (const src of ['manual', ...COMMUNITY_SOURCES]) {
-            if (src in fieldData && fieldData[src] != null) {
-                const v = fieldData[src];
-                return {value: typeof v === 'string' ? v : String(v), date: ''};
-            }
-        }
     }
 
     // Default: first source value
@@ -155,29 +175,31 @@ function journalToRow(journal, valueMode) {
     row.__communityValues = [];
     row.__autoDates = [];
     row.__communityDates = [];
+    row.__sourceData = []; // Store all source values for multi-source columns
 
     for (let i = 0; i < FIELD_MAP.length; i++) {
         const jsonField = FIELD_MAP[i];
         const fieldData = journal[jsonField];
 
-        // For FIELD column (index 1), pass active source toggles
-        let autoResult, communityResult;
-        if (i === 1) {
-            autoResult = resolveFieldValue(fieldData, 'auto', activeFieldSources);
-            communityResult = resolveFieldValue(fieldData, 'community', activeFieldSources);
-        } else {
-            autoResult = resolveFieldValue(fieldData, 'auto');
-            communityResult = resolveFieldValue(fieldData, 'community');
-        }
+        const autoResult = resolveFieldValue(fieldData, 'auto');
+        const communityResult = resolveFieldValue(fieldData, 'community');
 
         row.__autoValues.push(autoResult.value);
         row.__communityValues.push(communityResult.value);
         row.__autoDates.push(autoResult.date);
         row.__communityDates.push(communityResult.date);
 
-        const effectiveValue = valueMode === 'community'
-            ? (communityResult.value || autoResult.value)
-            : (autoResult.value || communityResult.value);
+        // Store all source data for every column
+        row.__sourceData.push(getAllFieldSources(fieldData, FIELD_MAP[i]));
+
+        // Effective value for search/filtering — use auto value, fallback to first available source
+        let effectiveValue = autoResult.value;
+        if (!effectiveValue && fieldData && typeof fieldData === 'object') {
+            for (const k of Object.keys(fieldData)) {
+                if (fieldData[k]) { effectiveValue = fieldData[k]; break; }
+            }
+        }
+        if (!effectiveValue) effectiveValue = communityResult.value;
         row.push(effectiveValue || '');
     }
 
@@ -316,20 +338,36 @@ $(document).ready(function () {
             : (row.__communityDates || []);
 
         const updatedAt = modeDates[meta.col] || fallbackDates[meta.col] || '';
-        const safeData = escapeHtml(data);
-        const valueHtml = asLink && linkValue
-            ? '<a href="' + escapeHtml(linkValue) + '" target="_blank" rel="noopener noreferrer">' + safeData + '</a>'
-            : safeData;
 
-        if (!updatedAt) {
-            return valueHtml;
+        // Render one line per source for every column
+        const sourceData = (row.__sourceData || [])[meta.col] || [];
+        if (sourceData.length === 0) {
+            return asLink && linkValue
+                ? '<a href="' + escapeHtml(linkValue) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(data) + '</a>'
+                : escapeHtml(data || '');
         }
-
-        return '<div class="cell-with-meta"><span class="cell-value">'
-            + valueHtml
-            + '</span><span class="cell-meta">Updated: '
-            + escapeHtml(updatedAt)
-            + '</span></div>';
+        let html = '';
+        for (let s = 0; s < sourceData.length; s++) {
+            const entry = sourceData[s];
+            const safeVal = escapeHtml(entry.value);
+            const linkHtml = entry.source && asLink && linkValue
+                ? '<a href="' + escapeHtml(linkValue) + '" target="_blank" rel="noopener noreferrer">' + safeVal + '</a>'
+                : safeVal;
+            const sourceLabel = entry.source ? SOURCE_NAMES[entry.source] || entry.source : '';
+            const hasMeta = updatedAt && (sourceData.length === 1);
+            if (sourceLabel) {
+                html += '<span class="source-label">' + escapeHtml(sourceLabel) + ':</span> ' + linkHtml;
+            } else {
+                html += linkHtml;
+            }
+            if (hasMeta) {
+                html += '<span class="cell-meta">Updated: ' + escapeHtml(updatedAt) + '</span>';
+            }
+            if (s < sourceData.length - 1) {
+                html += '<br>';
+            }
+        }
+        return html;
     }
 
     function syncValueModeButtons(hasCommunityData) {
