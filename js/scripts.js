@@ -141,7 +141,8 @@ function registerFieldSourceFilterControl() {
                     const values = checkList.values();
                     activeFieldSources = values.length ? new Set(values) : new Set(config.sources);
                     if (redraw) {
-                        dt.draw(false);
+                        // Cached cell DOM must be invalidated, or unchecked sources stay visible.
+                        dt.rows().invalidate('data').draw(false);
                     }
                 });
             checkList.add(config.sources.map(function (source) {
@@ -349,6 +350,16 @@ $(document).ready(function () {
             .replace(/'/g, '&#39;');
     }
 
+    function getVisibleSourceData(row, columnIndex) {
+        const sourceData = (row.__sourceData || [])[columnIndex] || [];
+        if (columnIndex !== 1) {
+            return sourceData;
+        }
+        return sourceData.filter(function (entry) {
+            return activeFieldSources.has(entry.source);
+        });
+    }
+
     function buildCellDisplay(data, type, row, meta, asLink = false, linkValue = '') {
         if (type !== 'display') {
             return data;
@@ -363,12 +374,12 @@ $(document).ready(function () {
 
         const updatedAt = modeDates[meta.col] || fallbackDates[meta.col] || '';
 
-        // Render one line per source for every column, honoring the FIELD source filter
-        let sourceData = (row.__sourceData || [])[meta.col] || [];
-        if (meta.col === 1 && activeFieldSources && activeFieldSources.size > 0) {
-            sourceData = sourceData.filter(entry => !entry.source || activeFieldSources.has(entry.source));
-        }
+        // Render only source lines selected for FIELD.
+        const sourceData = getVisibleSourceData(row, meta.col);
         if (sourceData.length === 0) {
+            if (meta.col === 1) {
+                return '';
+            }
             return asLink && linkValue
                 ? '<a href="' + escapeHtml(linkValue) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(data) + '</a>'
                 : escapeHtml(data || '');
@@ -440,8 +451,7 @@ $(document).ready(function () {
     function rowPassesFieldSourceFilter(row) {
         if (!row || !activeFieldSources || activeFieldSources.size === 0) return false;
 
-        const fieldSources = (row.__sourceData || [])[1] || [];
-        return fieldSources.some(entry => activeFieldSources.has(entry.source) && entry.value !== '');
+        return getVisibleSourceData(row, 1).some(entry => entry.value !== '');
     }
 
     function matchesPublisherFilter(row, filterKey) {
@@ -1043,9 +1053,8 @@ $(document).ready(function () {
                                 },
                                 {
                                     extend: 'dropdown',
-                                    icon: 'search',
+                                    text: '<i class="fa-solid fa-droplet"></i> Sources',
                                     className: 'fieldSourceFilter',
-                                    text: 'Sources',
                                     content: [{
                                         extend: 'fieldSourceFilter',
                                         sources: fieldSources,
