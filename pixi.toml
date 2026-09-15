@@ -1,0 +1,35 @@
+[workspace]
+name = "wheretopublish"
+version = "1.0.0"
+channels = ["conda-forge"]
+platforms = ["osx-arm64", "linux-64", "osx-64", "linux-aarch64"]
+
+[system-requirements]
+
+[dependencies]
+python = ">=3.9"
+polars = ">=1.0"
+pyyaml = ">=6.0"
+nodejs = ">=18"
+
+[tasks]
+# Install all dependencies (Python + Node.js)
+install = "npm install"
+
+# Build vendor assets
+build = "npm run build"
+
+# Download external data sources
+download-data = "python scripts/download_external_data.py --config config/data_resources.yml"
+
+# Build the master dataset
+build-dataset = "python scripts/build_dataset.py --config config/column_mapping.yml"
+
+# Full setup: install deps, build vendor, download data, build dataset
+setup = { cmd = "bash -c 'npm install && npm run build && python scripts/download_external_data.py --config config/data_resources.yml && python scripts/build_dataset.py --config config/column_mapping.yml'" }
+
+# Local preview server
+serve = "python -m http.server 8000"
+
+# Quick start: full setup then serve
+preview = { cmd = "bash -c 'npm install && npm run build && python scripts/download_external_data.py --config config/data_resources.yml && python scripts/build_dataset.py --config config/column_mapping.yml && python -m http.server 8000'" }

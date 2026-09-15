@@ -1,0 +1,46 @@
+base_dataset:
+  enabled: false
+  required: false
+  url: ""
+  archive_format: zip
+  destination: data_extracted
+
+external_sources:
+  - name: PCI_friendly
+    enabled: true
+    url: https://docs.google.com/spreadsheets/d/1UF3z_brMq-cJt0nbVactbcNPm5U8YsC6vx1GdmzBfxU/export?format=csv
+    output: data/data_raw/pci_friendly/PCI_friendly.csv.gz
+    gzip: true
+
+  - name: openapc
+    enabled: true
+    url: https://github.com/OpenAPC/openapc-de/raw/refs/heads/master/data/apc_de.csv
+    output: data/data_raw/openapc/openapc.csv.gz
+    gzip: true
+
+  - name: DOAJ
+    enabled: true
+    url: https://doaj.org/csv
+    output: data/data_raw/doaj/DOAJ.csv.gz
+    gzip: true
+
+  - name: Scimago
+    enabled: false
+    url: ""
+    output: data/data_raw/scimago/scimagojr.csv.gz
+    gzip: true
+    note: Download manually from https://www.scimagojr.com/journalrank.php then gzip as scimagojr.csv.gz
+
+  - name: APC_dataverse
+    enabled: false
+    url: ""
+    output: data/data_raw/apc_dataverse/APCdataset-annualAPCs_Published-v1.txt.gz
+    gzip: true
+    note: Download manually from https://doi.org/10.7910/DVN/CR1MMV as dataverse_files.zip
+
+  - name: daphnee
+    enabled: false
+    url: ""
+    output: data/data_raw/daphnee/dafnee.csv.gz
+    gzip: true
+    note: Download manually from https://dafnee.isem-evolution.fr

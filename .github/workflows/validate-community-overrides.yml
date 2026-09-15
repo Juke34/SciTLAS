@@ -1,0 +1,28 @@
+name: Validate Community Overrides
+
+on:
+  pull_request:
+    paths:
+      - 'config/community_overrides.csv'
+      - 'scripts/validate_community_overrides.py'
+  push:
+    paths:
+      - 'config/community_overrides.csv'
+      - 'scripts/validate_community_overrides.py'
+      - '.github/workflows/validate-community-overrides.yml'
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Validate community overrides schema
+        run: python3 scripts/validate_community_overrides.py

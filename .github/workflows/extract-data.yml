@@ -1,4 +1,4 @@
-name: Extract Data (DOAJ, OpenAPC, Scimago)
+name: Extract Data (data_resources.yml + build_dataset.py)
 
 permissions:
   contents: write
@@ -29,13 +29,6 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Setup Google Sheets credentials
-        env:
-          GOOGLE_SHEETS_KEY_JSON: ${{ secrets.GOOGLE_SHEETS_KEY_JSON }}
-        run: |
-          echo "$GOOGLE_SHEETS_KEY_JSON" > /tmp/gsa_key.json
-          echo "GOOGLE_SERVICE_ACCOUNT_KEY=/tmp/gsa_key.json" >> $GITHUB_ENV
-
       - name: Rebase on main branch
         run: |
           git config --global user.email "github-actions[bot]@users.noreply.github.com"
@@ -44,13 +37,13 @@ jobs:
           git rebase main
           git reset --soft HEAD~1
 
-      - name: Process data
+      - name: Download data
         run: |
-          python3 ./scripts/download_sheets.py
-          python3 ./scripts/update_extracted.py
-          python3 ./scripts/data_process.py
-          python3 ./scripts/APC_process.py
-          python3 ./scripts/upload_sheets.py
+          python3 ./scripts/download_external_data.py --config config/data_resources.yml
+
+      - name: Build dataset
+        run: |
+          python3 ./scripts/build_dataset.py --config config/column_mapping.yml
 
       - name: Commit and push
         run: |

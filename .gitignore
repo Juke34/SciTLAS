@@ -1,9 +1,11 @@
 .env
+.venv/
 .idea
 .vscode
 .DS_store
+**/.DS_Store
 __pycache__
-data_legacy
+data
 logs
 zenodo
 node_modules/
@@ -11,10 +13,5 @@ node_modules/
 TODO.md
 TODOs
 wiki
+data/data_raw/*.csv
 
-# Add the data and data_extraction folders to .gitignore in main
-### DO NOT TOUCH THIS AND BELOW ###
-data/
-data_extracted/
-data_extraction/
-### DO NOT TOUCH THIS AND ABOVE ###

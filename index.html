@@ -30,21 +30,17 @@
         biology.</p>
     <p class="line"></p>
     <div id="dataSourceFilters" style="margin-bottom: 5px; text-align: center;">
-        <!-- Data source buttons: one per CSV category -->
-        <button id="generalist" class="data-source-button active">Generalist</button>
-        <button id="anatomy_physiology" class="data-source-button">Anatomy & Physiology</button>
-        <button id="cancer" class="data-source-button">Cancer</button>
-        <button id="development" class="data-source-button">Development</button>
-        <button id="ecologyEvolution" class="data-source-button">Ecology & Evolution</button>
-        <button id="geneticsGenomics" class="data-source-button">Genetics & Genomics</button>
-        <button id="immunology" class="data-source-button">Immunology</button>
-        <button id="molecularCellularBiology" class="data-source-button">Molecular & Cellular Biology</button>
-        <button id="neurosciences" class="data-source-button">Neurosciences</button>
-        <button id="plants" class="data-source-button">Plants</button>
-        <button id="allJournals" class="data-source-button">All Fields</button>
+        <!-- Single dataset loaded from data/db.json -->
+        <button id="allJournals" class="data-source-button active">All Journals</button>
     </div>
     <div style="position: relative; margin-bottom: 20px; margin-top: 10px;">
         <div style="position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); width: 80px; height: 3px; background: linear-gradient(90deg, #3182ce, #63b3ed); border-radius: 3px;"></div>
+    </div>
+
+    <div id="valueModeToggle" style="margin-bottom: 10px; text-align: center;">
+        <button id="valueModeAuto" class="data-source-button active">Latest Automatic Values</button>
+        <button id="valueModeCommunity" class="data-source-button">Latest Community-Curated Values</button>
+        <p id="valueModeHint" class="value-mode-hint">Switch between latest automatic values and latest community-curated values.</p>
     </div>
 
     <div class="filters-row">

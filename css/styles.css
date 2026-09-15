@@ -141,6 +141,18 @@ table.dataTable th select {
     border: 1px solid #cbd5e0;
 }
 
+table.dataTable th select.field-source-dropdown {
+    width: auto;
+    margin-top: 4px;
+    margin-left: 6px;
+    padding: 2px 4px;
+    font-size: 11px;
+    font-weight: 500;
+    background-color: #f8fafc;
+    color: #2d3748;
+    cursor: pointer;
+}
+
 table.dataTable tr:nth-child(even) {
     background-color: #f8fafc;
 }
@@ -416,6 +428,32 @@ table.dataTable tr.university-press-row:hover {
     border-color: #2b6cb0 !important;
     box-shadow: 0 2px 8px rgba(49, 130, 206, 0.25);
     transform: translateY(0);
+}
+
+.data-source-button.disabled,
+.data-source-button:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+    box-shadow: none;
+    filter: none !important;
+}
+
+.value-mode-hint {
+    margin: 6px 0 0;
+    color: #4a5568;
+    font-size: 0.9rem;
+}
+
+.cell-with-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.cell-with-meta .cell-meta {
+    font-size: 0.72rem;
+    color: #718096;
+    line-height: 1.2;
 }
 
 #journalTable_wrapper .dt-buttons {

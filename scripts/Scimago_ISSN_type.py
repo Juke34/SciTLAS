@@ -13,9 +13,12 @@ Options:
     --limit N    Process at most N new ISSNs per run (default: unlimited).
                  Use for incremental runs; re-run until all ISSNs are classified.
                  The full Scimago dataset contains ~50k ISSNs; first run is slow.
+
+Input files: accepts both .csv and .csv.gz files.
 """
 
 import argparse
+import gzip
 import json
 import os
 import sys
@@ -23,11 +26,13 @@ import time
 import urllib.error
 import urllib.request
 import polars as pl
-from libraries import format_issn, load_csv
+from libraries import format_issn
 
 
-SCIMAGO_FILE = os.path.join("data_extraction", "scimagojr.csv.gz")
-ISSN_TYPE_FILE = os.path.join("config", "ISSN_type.csv")
+DEFAULT_ISSN_TYPE_FILE = os.path.join("config", "ISSN_type.csv")
+# Populated at runtime by main() from CLI args
+_scimago_file = ""
+_issn_type_file = DEFAULT_ISSN_TYPE_FILE
 ISSN_PORTAL_BASE = "https://portal.issn.org/resource/ISSN"
 RATE_LIMIT_DELAY = 0.0  # seconds between API calls
 SAVE_INTERVAL = 100  # flush cache to disk every N newly classified ISSNs
@@ -57,7 +62,7 @@ class PassthroughHTTPErrorProcessor(urllib.request.HTTPErrorProcessor):
 OPENER = urllib.request.build_opener(PassthroughHTTPErrorProcessor())
 
 
-def query_issn_portal(issn: str) -> dict | None:
+def query_issn_portal(issn):
     """Fetch JSON-LD data for an ISSN from the ISSN Portal.
 
     Returns the parsed dict, or None if the ISSN was not found (HTTP 404).
@@ -86,7 +91,7 @@ def query_issn_portal(issn: str) -> dict | None:
     return json.loads(response.read())
 
 
-def classify_issn(issn: str) -> list[str]:
+def classify_issn(issn):
     """Return type codes for the given ISSN.
 
     Possible types: 'p' (print), 'e' (electronic), 'l' (linking ISSN).
@@ -116,20 +121,45 @@ def classify_issn(issn: str) -> list[str]:
     return types
 
 
-def load_issn_cache() -> dict[str, str]:
-    """Return a dict mapping ISSN → combined type string for all ISSNs in ISSN_TYPE_FILE.
+def _is_gzipped(path):
+    """Return True if the path ends with .gz (compressed)."""
+    return path.lower().endswith(".gz")
+
+
+def _load_csv(path, separator=";"):
+    """Load a CSV file, transparently handling gzip compression."""
+    if _is_gzipped(path):
+        with gzip.open(path, "rt", encoding="utf-8", errors="replace") as f:
+            return pl.read_csv(f, separator=separator)
+    return pl.read_csv(path, separator=separator)
+
+
+def _save_csv(df, path, separator=","):
+    """Save a DataFrame to CSV, gzip-compressing the output if the path ends with .gz."""
+    if _is_gzipped(path):
+        with gzip.open(path, "wb") as f:
+            df.write_csv(f, separator=separator)
+    else:
+        df.write_csv(path, separator=separator)
+
+
+def load_issn_cache():
+    """Return a dict mapping ISSN → combined type string for all ISSNs in _issn_type_file.
 
     The combined type string is a semicolon-joined set of type codes sorted by TYPE_ORDER,
     e.g. "p;l", "e;l", "e", "p".
     """
-    if not os.path.exists(ISSN_TYPE_FILE):
+    if not os.path.exists(_issn_type_file):
         return {}
-    df = pl.read_csv(ISSN_TYPE_FILE)
+    try:
+        df = _load_csv(_issn_type_file, separator=",")
+    except Exception:
+        return {}
     assert list(df.columns) == ["ISSN", "Type"], (
-        f"Unexpected columns in {ISSN_TYPE_FILE}: {df.columns}"
+        f"Unexpected columns in {_issn_type_file}: {df.columns}"
     )
     assert df["ISSN"].n_unique() == df.height, (
-        f"ISSN_TYPE_FILE has duplicate ISSNs: {df.height} rows, {df['ISSN'].n_unique()} unique"
+        f"_issn_type_file has duplicate ISSNs: {df.height} rows, {df['ISSN'].n_unique()} unique"
     )
     # Validate type codes
     valid_codes = set(TYPE_ORDER.keys())
@@ -141,8 +171,8 @@ def load_issn_cache() -> dict[str, str]:
     return dict(zip(df["ISSN"].to_list(), df["Type"].to_list()))
 
 
-def save_issn_cache(new_rows: list[dict]) -> None:
-    """Append new_rows to ISSN_TYPE_FILE (one unique row per ISSN), sorted by ISSN.
+def save_issn_cache(new_rows):
+    """Append new_rows to _issn_type_file (one unique row per ISSN), sorted by ISSN.
 
     Each entry in new_rows must have 'ISSN' and 'Type' keys, where 'Type' is a
     semicolon-joined combined type string (e.g. "p;l"). No ISSN in new_rows may
@@ -173,36 +203,60 @@ def save_issn_cache(new_rows: list[dict]) -> None:
         f"BUG: duplicates after merge: {combined.height} rows, {combined['ISSN'].n_unique()} unique"
     )
 
-    combined.write_csv(ISSN_TYPE_FILE)
+    _save_csv(combined, _issn_type_file)
 
 
 # ─── Scimago ISSN Extraction ──────────────────────────────────────────────────
 
 
-def extract_scimago_issns() -> set[str]:
-    """Extract and normalise all unique ISSNs from the Scimago dataset."""
-    df = load_csv(SCIMAGO_FILE, separator=";")
-    assert "Issn" in df.columns, f"'Issn' column not found in {SCIMAGO_FILE}"
+def extract_scimago_df():
+    """Load the Scimago CSV file, handling both compressed (.csv.gz) and uncompressed (.csv)."""
+    if _scimago_file.lower().endswith(".csv.gz") or _scimago_file.lower().endswith(".gz"):
+        with gzip.open(_scimago_file, "rt", encoding="utf-8", errors="replace") as f:
+            return pl.read_csv(f, separator=";")
+    else:
+        return pl.read_csv(_scimago_file, separator=";")
 
-    issns: set[str] = set()
+
+def extract_scimago_issns():
+    """Extract and count all unique ISSNs from the Scimago dataset.
+    
+    Returns a dict mapping formatted ISSN -> count of occurrences.
+    """
+    df = extract_scimago_df()
+    assert "Issn" in df.columns, f"'Issn' column not found in {_scimago_file}"
+
+    issn_counts = {}
     for raw_cell in df["Issn"].to_list():
         if raw_cell is None:
             continue
         for part in str(raw_cell).split(","):
             formatted = format_issn(part.strip())
             if formatted is not None:
-                issns.add(formatted)
+                issn_counts[formatted] = issn_counts.get(formatted, 0) + 1
 
-    assert len(issns) > 0, f"No valid ISSNs extracted from {SCIMAGO_FILE}"
-    return issns
+    assert len(issn_counts) > 0, f"No valid ISSNs extracted from {_scimago_file}"
+    return issn_counts
 
 
-def main() -> None:
+def main():
     parser = argparse.ArgumentParser(
         description=(
             "Classify Scimago ISSNs as print (p), electronic (e), or linking (l) "
             "using the ISSN Portal API. Results are cached in config/ISSN_type.csv."
         )
+    )
+    parser.add_argument(
+    "--input",
+    required=True,
+    metavar="FILE",
+    help="Path to the Scimago CSV or CSV.GZ file.",
+    )
+    parser.add_argument(
+        "--output",
+        default=DEFAULT_ISSN_TYPE_FILE,
+        metavar="FILE",
+        help=f"Path to the ISSN type cache CSV (default: {DEFAULT_ISSN_TYPE_FILE}).",
     )
     parser.add_argument(
         "--limit",
@@ -213,9 +267,17 @@ def main() -> None:
     )
     args = parser.parse_args()
 
+    global _scimago_file, _issn_type_file
+    _scimago_file = args.input
+    _issn_type_file = args.output
+
+    if not os.path.exists(_scimago_file):
+        print(f"ERROR: input file not found: {_scimago_file}", file=sys.stderr)
+        sys.exit(1)
+
     scimago_issns = extract_scimago_issns()
     cached_issns = set(load_issn_cache().keys())
-    new_issns = sorted(scimago_issns - cached_issns)
+    new_issns = sorted(set(scimago_issns.keys()) - cached_issns)
 
     print(f"Scimago ISSNs total : {len(scimago_issns)}")
     print(f"Already cached      : {len(cached_issns)}")
@@ -229,7 +291,7 @@ def main() -> None:
         new_issns = new_issns[: args.limit]
         print(f"Processing first {len(new_issns)} (--limit applied)")
 
-    batch: list[dict] = []  # accumulates rows since the last save
+    batch = []  # accumulates rows since the last save
     total_rows_written = 0
     classified = 0
     skipped = 0

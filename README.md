@@ -2,26 +2,9 @@
 
 An interactive database of for-profit and non-profit scientific journals in biology.
 
-🌐 **Website**: [wheretopublish.github.io](https://wheretopublish.github.io/)
-
-📖 **Documentation**: [Wiki](https://github.com/WhereToPublish/WhereToPublish.github.io/wiki)
+🌐 **Website**: [xxx](xxx)
 
 ---
-
-## Quick Links
-
-| Resource | Link                                                                                                                     |
-|----------|--------------------------------------------------------------------------------------------------------------------------|
-| About the Project | [Wiki: About](https://github.com/WhereToPublish/WhereToPublish.github.io/wiki/1.-About)                                  |
-| Using the Website | [Wiki: Using the Website](https://github.com/WhereToPublish/WhereToPublish.github.io/wiki/2.-Using-the-Website)          |
-| Data Sources | [Wiki: The Data](https://github.com/WhereToPublish/WhereToPublish.github.io/wiki/3.-Data)                                |
-| Contributing | [Wiki: Contributing](https://github.com/WhereToPublish/WhereToPublish.github.io/wiki/4.-Contributing)                    |
-| Add a Journal | [Google Form](https://docs.google.com/forms/d/e/1FAIpQLSfTWQ8PaFCL_zabYwUidZZlh8GR_SZJ1rWaQfZWX3ZS98pm3g/viewform)       |
-| Edit Data | [Google Sheets](https://docs.google.com/spreadsheets/d/1PRXViyQlo5ZMjpCJ_XpcHfsnZEJmmdCiXjnkazMyua8/edit?gid=897920130#gid=897920130) |
-| Report Issues | [GitHub Issues](https://github.com/WhereToPublish/WhereToPublish.github.io/issues)                                       |
-
----
-
 ## Developer Documentation
 
 ### Technology Stack
@@ -29,176 +12,195 @@ An interactive database of for-profit and non-profit scientific journals in biol
 - **Frontend**: HTML, CSS, JavaScript
 - **Libraries**: [DataTables](https://datatables.net/) with extensions (responsive, buttons, column visibility, fixed header)
 - **Data Processing**: Python 3 with [Polars](https://pola.rs/)
-- **Hosting**: GitHub Pages
+- **Hosting**: Git Pages
 
 ### Project Structure
 
 ```
-├── index.html              # Main webpage
-├── css/styles.css          # Stylesheet
-├── js/scripts.js           # Application logic
-├── config/                 # Configuration and lookup caches
-│   ├── country_formatting.json   # Publisher→country mapping from the 'variables' Google Sheet tab
-│   └── ISSN_type.csv             # ISSN type cache (print/electronic/linking) — built by Scimago_ISSN_type.py
-├── data/                   # Processed CSV files (used by website)
-├── data_extracted/         # Raw CSV files from Google Sheets
-├── data_extraction/        # External data sources (Scimago, OpenAPC, DOAJ)
-├── scripts/                # Python and shell scripts for data processing
-├── vendor/                 # Third-party libraries (DataTables, jQuery, etc.)
-└── img/                    # Images and logo
+├── index.html                      # Main webpage
+├── css/styles.css                  # Stylesheet
+├── js/scripts.js                   # Application logic
+├── config/
+│   ├── data_resources.yml          # Data sources and URLs configuration
+│   └── column_mapping.yml          # Column name mappings per external source
+├── data/
+│   ├── db.yml                      # Master multi-source dataset (generated)
+│   ├── db.json                     # Same as journals.yml, used by the frontend
+│   └── data_raw/                   # Raw downloaded files, one folder per source
+│       ├── doaj/
+│       ├── openapc/
+│       ├── scimago/
+│       |   └── ISSN_type.csv.gzip   # ISSN type cache — built by Scimago_ISSN_type.py
+│       ├── pci_friendly/
+│       └── apc_dataverse/
+├── scripts/                        # Processing scripts
+├── vendor/                         # Third-party JS/CSS libraries
+└── img/                            # Images and logo
 ```
 
-### CSV Column Schema
+### Data Resources and Dataset Building
 
-Output CSV files in `data/` contain these 16 columns in order:
+The data is generated in two steps:
 
-```
-Journal, Field, Publisher, Publisher type, Business model,
-Institution, Institution type, Country, Website, APC Euros,
-Scimago Rank, Scimago Quartile, H index, PCI partner,
-e-ISSN, p-ISSN
-```
-
-The ISSN columns are filled from external sources in priority order: Scimago (via `config/ISSN_type.csv`) → OpenAPC → DOAJ. ISSN-L (linking ISSN) is stored in intermediate files in `data_extracted/` but is not published to the website.
-
-**Business model / APC derivation rules** (applied after every enrichment step):
-- If APC Euros > 0 and Business model is empty or `Subscription` → set Business model to `Hybrid`.
-- If Business model is `OA diamond` → set APC Euros to `0`.
-- If Business model is `Subscription` → set APC Euros to `null` (subscription journals do not charge APCs).
-
-These rules are applied in the order listed so that a journal with `Subscription` + `APC > 0` is first promoted to `Hybrid` (keeping its APC) before the `Subscription → null` rule is evaluated.
-
-**Scimago Business model derivation**: Scimago provides `Open Access Diamond` and `Open Access` flags but no APC column.
-- `Open Access Diamond == Yes` → `OA diamond`
-- `Open Access == Yes` → `OA`
-- otherwise → `Subscription` (will be promoted to `Hybrid` by the rule above if APC Euros > 0 from another source)
-
-Intermediate files in `data_extracted/` also carry additional columns that are not published to the website:
-- `Alternative journal name` — used as a fallback join key during enrichment when the primary journal name does not match an external source.
-- `Present in Scimago`, `Present in DOAJ`, `Present in openAPC` — records how each journal was matched to the corresponding external source. Possible values:
-  - `"Yes"` — matched via normalized journal name
-  - `"Alternative journal name"` — matched via the alternative journal name
-  - `"ISSN-L match"` — matched via ISSN-L
-  - `"e-ISSN match"` — matched via e-ISSN
-  - `"p-ISSN match"` — matched via p-ISSN
-  - `"Ambiguous"` — a candidate key was found in both tables but was duplicated on one side, or the only matching lookup row was already claimed by another journal
-  - `"No"` — no match found by any key
-  
-  These columns are discarded by `data_process.py`.
-
-### Data Pipeline
-
-The data is updated monthly via GitHub Actions:
+**Step 1** downloads external sources from URLs defined in `config/data_resources.yml`
+into `data/data_raw/`.
 
 ```bash
-# 1. Download raw data from Google Sheets (via Sheets API)
-python3 scripts/download_sheets.py
-
-# 2. Enrich with external sources (Scimago, OpenAPC, DOAJ, Dataverse)
-#    Matches each journal to external sources via a key-cascade:
-#    norm_journal → alternative journal name → ISSN-L → e-ISSN → p-ISSN.
-#    A key is only used when it is unique on both sides; ambiguous matches are flagged.
-#    Also generates logs/disagreements.csv — a CSV report of conflicts between
-#    the dataset and external sources (Scimago, OpenAPC, DOAJ; not Dataverse).
-#    Columns checked: Publisher, Business model, e-ISSN, p-ISSN, APC Euros.
-#    Report columns: journal, url, field, column, dataset_value, Scimago_value,
-#    DOAJ_value, OpenAPC_value.
-#    APC disagreement is flagged only when one source has 0 and another has non-zero.
-python3 scripts/update_extracted.py
-
-# 3. Process, clean, and deduplicate
-#    Also generates logs/missing_publisher_in_configs.csv — journals whose publisher
-#    is not found in config/country_formatting.json after normalization.
-#    Report columns: journal, publisher, country, publisher_type
-#    (sorted by publisher then journal).
-python3 scripts/data_process.py
-
-# 4. Upload enriched data and pipeline reports back to Google Sheets
-#    - Uploads enriched field CSVs to their corresponding field tabs (in-place).
-#    - Uploads logs/disagreements.csv to the "Disagreements" tab (values cleared then rewritten,
-#      formatting preserved), including ISSN hyperlinks in value columns for ISSN disagreements.
-#    - Uploads logs/missing_publisher_in_configs.csv to the "Missing publishers" tab
-#      (values cleared then rewritten, formatting preserved).
-#    Report tabs are styled on upload: Roboto size 10, left/top alignment, white data-cell
-#    background, grey header row, and Publisher disagreement value cells colored by publisher type.
-python3 scripts/upload_sheets.py
+# Step 1 — download external sources
+python3 scripts/download_external_data.py --config config/data_resources.yml
 ```
 
-A Google service-account key is required. See [API_SETUP.md](API_SETUP.md) for
-credential setup instructions (local and GitHub Actions).
-
-**Important**: Run Python scripts from the repository root (not from `scripts/`):
+**Step 2** reads:
+- `data_raw/<source>/*.csv` — hand-curated base journal lists (one file per field)
+- each external source file via the column mappings in `config/column_mapping.yml`
+- manual overrides from the existing `journals.yml`
 
 ```bash
-# Correct
-python scripts/data_process.py
-
-# Incorrect
-cd scripts && python data_process.py
+# Step 2 — build master dataset
+python3 scripts/build_dataset.py --config config/column_mapping.yml
 ```
+
+
+It produces two output files:
+
+| File | Purpose |
+|------|---------|
+| `data/db.yml` | Master multi-source dataset — editable (manual values live here) |
+| `data/db.json` | Same content, read by the frontend |
+
+
+### Output Structure (`db.yml`)
+
+Each journal entry groups values by source for every field that has multi-source data:
+
+```yaml
+- journal: "Nature"
+  fields: ["Generalist"]
+  publisher_type: "For-profit"
+
+  apc_euros:
+    doaj: 11690
+    openapc: 9800
+    manual: {value: 9500, date: "2026-01-15"}   # ← community-edited value
+
+  publisher:
+    doaj: "Springer Nature"
+    scimago: "Springer Nature"
+
+  scimago_rank:
+    scimago: 15.2
+
+  scimago_quartile:
+    scimago: "Q1 (Biology; Medicine)"
+```
+
+Multi-source fields: `apc_euros`, `publisher`, `country`, `website`, `institution`,
+`business_model`, `scimago_rank`, `scimago_quartile`, `h_index`,
+`issn_e`, `issn_p`, `issn_l`, `pci_partner`.
+
+### Adding a value Manually
+
+To correct or override a value for a specific journal, open `data/db.yml`,
+find the journal entry, and add a `manual` key under the relevant field:
+
+```yaml
+- journal: "Journal of Ecology"
+  apc_euros:
+    doaj: 3000
+    openapc: 2800
+    manual: {value: 2950, date: "2026-07-09"}   # add this line
+```
+
+The `date` records when the correction was made.
+On the next run of `build_dataset.py`, all automatic values (`doaj`, `openapc`, …) are
+refreshed from the latest raw data, while every `manual` entry is **preserved unchanged**.
+
+To remove a manual override, simply delete the `manual` line and re-run the script.
+
+### Column Mapping (`config/column_mapping.yml`)
+
+Each external source is described by a block with:
+
+- `date` — snapshot date (update this when you re-download the source)
+- `file` — path to the raw file in `data/data_raw/`
+- `separator` / `encoding` — CSV options
+- `columns` — mapping of source column names → canonical names
+
+Example (OpenAPC):
+
+```yaml
+openapc:
+  date: "2026-01-05"
+  file: data/data_raw/openapc/openapc.csv.gz
+  separator: ","
+  encoding: "utf-8"
+  columns:
+    "journal_full_title": journal
+    "euro":               apc_euros
+    "publisher":          publisher
+    "issn_print":         issn_p
+    "issn_electronic":    issn_e
+    "issn_l":             issn_l
+    "period":             _year
+    "is_hybrid":          _is_hybrid
+```
+
+Private columns (prefixed with `_`) are used internally during transforms and
+are not written to the output.
 
 ### Key Scripts
 
 | Script | Purpose |
 |--------|---------|
-| `scripts/download_sheets.py` | Downloads all field tabs from Google Sheets API to `data_extracted/` |
-| `scripts/upload_sheets.py` | Uploads enriched `data_extracted/` field CSVs back to Google Sheets (field tabs updated in-place). Also uploads `logs/disagreements.csv` to a **Disagreements** tab and `logs/missing_publisher_in_configs.csv` to a **Missing publishers** tab by clearing tab values then rewriting (tab formatting is preserved). ISSN values in Disagreements value columns are hyperlinked to the ISSN portal for ISSN disagreements. Report tabs are styled on upload (Roboto size 10, left/top alignment, grey header, white data cells); Publisher disagreement value cells are color-coded by publisher type. |
-| `scripts/fetch_sheet.py` | Downloads a single field tab (CLI helper) |
-| `scripts/download_extraction.sh` | Downloads external data sources to `data_extraction/` |
-| `scripts/update_extracted.py` | Enriches raw data with Scimago, OpenAPC, DOAJ, and Dataverse via a key-cascade (norm_journal → alternative journal name → ISSN-L → e-ISSN → p-ISSN). Keys are only used when unique on both sides; ambiguous matches are flagged. Also writes `logs/disagreements.csv` — a CSV report of detected conflicts between the dataset and external sources (Scimago, OpenAPC, DOAJ). Columns: `journal`, `url`, `field`, `column`, `dataset_value`, `Scimago_value`, `DOAJ_value`, `OpenAPC_value`. APC disagreements are flagged only when one value is 0 and another is non-zero. |
-| `scripts/data_process.py` | Cleans, normalizes, deduplicates, and outputs to `data/`. Also writes `logs/missing_publisher_in_configs.csv` — journals whose publisher (after normalization) is not found in `config/country_formatting.json`, with columns `journal`, `publisher`, `country`, `publisher_type` (sorted by `publisher`, then `journal`). |
-| `scripts/libraries.py` | Shared utility functions |
-| `scripts/sheets_client.py` | Google Sheets API client (shared by download and upload scripts) |
-| `scripts/run.sh` | Runs the full pipeline |
-| `scripts/Scimago_ISSN_type.py` | Classifies Scimago ISSNs as print/electronic/linking via the [ISSN Portal API](https://portal.issn.org/); results cached in `config/ISSN_type.csv`. Run with `--limit N` for incremental processing (~50k ISSNs total, first run is slow). Used by `update_extracted.py` to populate e-ISSN and p-ISSN from Scimago data. |
+| `scripts/download_external_data.py` | Downloads external sources following the `URL` and `output` keys specified into `config/data_resources.yml`. Download failures are non-blocking: the script logs the error and continues with the next source. |
+| `scripts/build_dataset.py` | Loads the dataset from `file`key specified in `config/column_mapping.yml` and fill up the database following mapping information defined into `config/column_mapping.yml`. This script preserves manual entries from the existing `db.yml`, and writes a new version of `data/db.yml` + `data/db.json`. |
+| `scripts/Scimago_ISSN_type.py` | Classifies Scimago ISSNs as print/electronic/linking via the [ISSN Portal API](https://portal.issn.org/); results cached in `config/ISSN_type.csv`. Run with `--limit N` for incremental processing (~50k ISSNs total, first run is slow). |
 
 ### External Data Sources
 
-| Source | File | Description |
-|--------|------|-------------|
-| [Scimago](https://www.scimagojr.com/) | `data_extraction/scimagojr.csv.gz` | Journal rankings, quartiles, H-index |
-| [OpenAPC](https://openapc.net/) | `data_extraction/openapc.csv.gz` | Article Processing Charges — uses only the most recent year's records per journal; journals with no data within the last 3 years are excluded |
-| [DOAJ](https://doaj.org/) | `data_extraction/DOAJ.csv.gz` | Open access journal metadata |
-| [Dataverse](https://doi.org/10.7910/DVN/CR1MMV) | `data_extraction/APC_dataverse.txt.gz` | Open dataset of annual APCs |
+| Source | Folder | Description |
+|--------|--------|-------------|
+| [Scimago](https://www.scimagojr.com/) | `data/data_raw/scimago/` | Journal rankings, quartiles, H-index |
+| [OpenAPC](https://openapc.net/) | `data/data_raw/openapc/` | Article Processing Charges — most recent year per journal; journals with no data within the last 3 years are excluded |
+| [DOAJ](https://doaj.org/) | `data/data_raw/doaj/` | Open access journal metadata |
+| [Dataverse](https://doi.org/10.7910/DVN/CR1MMV) | `data/data_raw/apc_dataverse/` | Open dataset of annual APCs (last 5 years averaged) |
+| PCI Friendly | `data/data_raw/pci_friendly/` | Journals recognised by Peer Community In |
+| [Daphnee](https://dafnee.isem-evolution.fr/) | `data/data_raw/daphnee/` | The DAFNEE database offers a list of non-profit, learned society, museum or university-associated journals relevant to ecology and evolutionary biology. |
+
+To update the snapshot date of a source after downloading it, edit the `date` field
+in the corresponding block in `config/column_mapping.yml`.
 
 ### Local Development
 
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/WhereToPublish/WhereToPublish.github.io.git
-   cd WhereToPublish.github.io
-   ```
+We use **Pixi** because it's easy to use and offers good reproducibility.
+Pixi manages both Python and Node.js dependencies in an isolated environment,
+so you don't need to install anything locally.
 
-2. Install Python dependencies:
-   ```bash
-   pip install -r requirements.txt
-   ```
+[Install pixi](https://pixi.prefix.dev/latest/#installation) then:
 
-3. Set up Google Sheets API credentials (required for download/upload steps):
-   ```bash
-   # See API_SETUP.md for full instructions
-   mkdir -p ~/.config/wheretopublish
-   cp /path/to/google_service_account.json ~/.config/wheretopublish/google_service_account.json
-   ```
+```bash
+# Installer pixi si ce n'est pas déjà fait
+curl -fsSL https://pixi.sh/install.sh | bash
 
-4. Run the data pipeline:
-   ```bash
-   bash scripts/run.sh
-   ```
+# Installer les dépendances
+pixi install
+```
 
-4. Serve locally (any static file server):
-   ```bash
-   python -m http.server 8000
-   ```
+```bash
+# Clone the repository
+git clone XXX
+cd XXX
 
-5. Open [http://localhost:8000](http://localhost:8000)
+# Install all dependencies and build everything in one command
+pixi run setup
 
----
+# Or do it step by step:
+pixi install                           # Install Python + Node.js dependencies
+pixi run build                         # Copy vendor assets
+pixi run download-data                 # Download external data sources
+pixi run build-dataset                 # Build the master dataset
 
-## License
-
-This project is open source. See the repository for license details.
-
-## Contact
-
-For maintainer inquiries: [thibault.latrille@ens-lyon.org](mailto:thibault.latrille@ens-lyon.org)
+# Start the local preview server
+pixi run serve
+# Then open http://localhost:8000
+```

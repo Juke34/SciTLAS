@@ -1,0 +1,53 @@
+Je vais analyser la structure de cette application web pour comprendre son fonctionnement complet.
+✓Explore Task — Explore application structure
+↳ 26 toolcalls · 1m 1s
+ctrl+x down view subagents
+État des lieux de l'application "Where to Publish?"
+📐 Architecture générale
+Application web statique (hébergement GitHub Pages) avec un pipeline ETL Python. Pas de serveur backend -- les données sont pré-calculées et servies en JSON statique.
+🔄 Flux de données complet
+Sources externes ──(download)──► Scripts Python ──(merge)──► db.yml ──(convert)──► db.json ──(fetch)──► Affichage DataTables
+Phase 1: Acquisition (Python)
+- download_external_data.py télécharge 6 sources externes depuis config/data_resources.yml
+- build_dataset.py orchestre l'ETL complet : chargement, nettoyage, fusion, écriture
+Phase 2: Affichage (JavaScript)
+- scripts.js récupère data/db.json au chargement
+- Initialisation de DataTables avec ~500k+ lignes de revues scientifiques
+📊 Sources de données
+Source	Données apportées
+DOAJ	Titre, éditeur, pays, APC (EUR), ISSN
+OpenAPC	APC, éditeur, ISSN, flag hybrid
+SCImago	Rang SJR, quartiles, H-index, ISSNs
+PCI Friendly	Liste des revues partenaires PCI
+APC Dataverse	APC annuels 2019-2023
+Daphnee	Revues non-profit, type éditeur
+🏗️ Concepts clés
+1. Architecture multi-sources
+Chaque champ (APC, éditeur, pays...) est stocké comme objet {source: valeur}. Une résolution de priorité détermine la valeur affichée : manual > première source disponible.
+2. Normalisation des noms
+La fonction norm_name() permet de faire correspondre des noms de revues depuis différentes sources : minuscules, accents retirés, articles communs supprimés, hash.
+3. Sauts de référence des éditeurs
+normalize_publisher() mappe 50+ variantes de noms d'éditeurs vers des formes canoniques.
+4. Preservations des overrides manuels
+La communauté peut éditer db.yml directement. Le script ETL préserve ces corrections en les réinjectant après chaque reconstrution automatisée.
+5. Optimisations performance
+- Scroller DataTables (scrolling virtuel)
+- Bins APC pré-calculés pour l'histogramme
+- Debounce 20ms sur le slider APC
+- État sauvegardé en localStorage
+🎨 Frontend
+- Filtres : statut bénéficiaire (boutons), modèle économique (boutons), gamme APC (slider double curseur + histogramme)
+- Tableau : 17 colonnes, export CSV, visibilité colonnes, recherche, coloration des lignes (vert=non-profit, rouge=profit)
+- Tooltips : Tippy.js sur les en-têtes de colonnes
+- Responsive : media queries down to 320px
+⚙️ CI/CD
+- extract-data.yml : déclenchement manuel → téléchargement données fraîches → build → commit sur branche data
+- validate-community-overrides.yml : validation du schéma CSV des contributions communautaires
+📁 Structure des responsabilités
+Dossier	Rôle
+config/	Déclarations (URLs, mappings colonnes)
+data/data_raw/	Downloads externes bruts
+scripts/	Transformation ETL
+js/	Consommation db.json + affichage
+css/	Styles responsives
+C'est une architecture délibérément simple : séparation claire entre configuration, données brutes, transformation, et consommation frontend.
