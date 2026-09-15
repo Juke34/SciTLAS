@@ -489,8 +489,8 @@ $(document).ready(function () {
         if (currentValueMode === 'auto') return;
         currentValueMode = 'auto';
         syncValueModeButtons(false);
-        if (currentDataSource) {
-            loadTable(currentDataSource);
+        if (dataTable) {
+            dataTable.page(0).draw('page');
         }
     });
 
@@ -500,7 +500,7 @@ $(document).ready(function () {
         $(this).addClass('active');
         if (dataTable) {
             currentPublisherTypeFilter = 'all';
-            dataTable.column(3).search('').draw();
+            dataTable.column(3).search('').page(0).draw('page');
         }
     });
     $('#forProfitPublishers').on('click', function () {
@@ -508,7 +508,7 @@ $(document).ready(function () {
         $(this).addClass('active');
         if (dataTable) {
             currentPublisherTypeFilter = 'For-profit';
-            dataTable.column(3).search(currentPublisherTypeFilter, false, false, false).draw();
+            dataTable.column(3).search(currentPublisherTypeFilter, false, false, false).page(0).draw('page');
         }
     });
     $('#universityPressPublishers').on('click', function () {
@@ -516,7 +516,7 @@ $(document).ready(function () {
         $(this).addClass('active');
         if (dataTable) {
             currentPublisherTypeFilter = 'University Press';
-            dataTable.column(3).search(currentPublisherTypeFilter, false, false, false).draw();
+            dataTable.column(3).search(currentPublisherTypeFilter, false, false, false).page(0).draw('page');
         }
     });
     $('#nonProfitPublishers').on('click', function () {
@@ -524,7 +524,7 @@ $(document).ready(function () {
         $(this).addClass('active');
         if (dataTable) {
             currentPublisherTypeFilter = 'Non-profit';
-            dataTable.column(3).search(currentPublisherTypeFilter, false, false, false).draw();
+            dataTable.column(3).search(currentPublisherTypeFilter, false, false, false).page(0).draw('page');
         }
     });
 
@@ -534,7 +534,7 @@ $(document).ready(function () {
         $(this).addClass('active');
         if (dataTable) {
             currentBusinessModelFilter = 'all';
-            dataTable.column(4).search('').draw();
+            dataTable.column(4).search('').page(0).draw('page');
         }
     });
     $('#diamondOABusinessModel').on('click', function () {
@@ -542,7 +542,7 @@ $(document).ready(function () {
         $(this).addClass('active');
         if (dataTable) {
             currentBusinessModelFilter = 'OA diamond';
-            dataTable.column(4).search(currentBusinessModelFilter, false, false).draw();
+            dataTable.column(4).search(currentBusinessModelFilter, false, false).page(0).draw('page');
         }
     });
     $('#oaBusinessModel').on('click', function () {
@@ -550,7 +550,7 @@ $(document).ready(function () {
         $(this).addClass('active');
         if (dataTable) {
             currentBusinessModelFilter = 'OA';
-            dataTable.column(4).search(currentBusinessModelFilter, false, false).draw();
+            dataTable.column(4).search(currentBusinessModelFilter, false, false).page(0).draw('page');
         }
     });
     $('#hybridBusinessModel').on('click', function () {
@@ -558,7 +558,7 @@ $(document).ready(function () {
         $(this).addClass('active');
         if (dataTable) {
             currentBusinessModelFilter = 'Hybrid';
-            dataTable.column(4).search(currentBusinessModelFilter, false, false).draw();
+            dataTable.column(4).search(currentBusinessModelFilter, false, false).page(0).draw('page');
         }
     });
     $('#subscriptionBusinessModel').on('click', function () {
@@ -566,7 +566,7 @@ $(document).ready(function () {
         $(this).addClass('active');
         if (dataTable) {
             currentBusinessModelFilter = 'Subscription';
-            dataTable.column(4).search(currentBusinessModelFilter, false, false).draw();
+            dataTable.column(4).search(currentBusinessModelFilter, false, false).page(0).draw('page');
         }
     });
 
@@ -688,7 +688,7 @@ $(document).ready(function () {
                     $('.business-model-button').removeClass('active');
                     $('#allBusinessModels').addClass('active');
                     currentBusinessModelFilter = 'all';
-                    tableApi.column(4).search('').draw();
+                    tableApi.column(4).search('').page(0).draw('page');
                 }
             } else {
                 $button.removeClass('hidden');
@@ -746,7 +746,7 @@ $(document).ready(function () {
 
         searchDebounceTimer = setTimeout(function () {
             if (dataTable) {
-                dataTable.draw();
+                dataTable.page(0).draw('page');
             }
         }, 20);
     });
@@ -771,7 +771,7 @@ $(document).ready(function () {
 
         searchDebounceTimer = setTimeout(function () {
             if (dataTable) {
-                dataTable.draw();
+                dataTable.page(0).draw('page');
             }
         }, 20);
     });
@@ -912,8 +912,9 @@ $(document).ready(function () {
                 dataTable = $('#journalTable').DataTable({
                     data: tableData,
                     scrollX: false,
-                    scroller: true,
-                    paging: false,
+                    paging: true,
+                    pageLength: 1000,
+                    lengthMenu: [1000, 2500, 5000, 10000],
                     search: {
                         smart: true,
                         regex: false,
@@ -926,7 +927,7 @@ $(document).ready(function () {
                         handler: false
                     },
                     info: true,
-                    dom: 'Bift',
+                    dom: '<"top-row"Bflitp>rt<"bottom-row"lp><"clear">',
                     footerCallback: function (row, data, start, end, display) {
                         $(row).find('td').css('text-align', 'center');
                         $(row).find('td').html('');
@@ -1088,11 +1089,12 @@ $(document).ready(function () {
                         ...(toHide.length ? [{targets: toHide, visible: false}] : [])
                     ],
                     language: {
-                        info: "Displaying all _TOTAL_ journals",
+                        info: "Showing _START_ to _END_ of _TOTAL_ journals",
                         infoEmpty: "No journals available",
                         emptyTable: "No journal data available",
                         search: "",
-                        zeroRecords: buildZeroRecordsMessage()
+                        zeroRecords: buildZeroRecordsMessage(),
+                        lengthMenu: "_MENU_ Journals per page"
                     },
                     rowCallback: function (row, data) {
                         const publisherType = data[3];
@@ -1133,7 +1135,7 @@ $(document).ready(function () {
                         console.time('initComplete callback');
                         var table = this.api();
 
-                        $('.dt-input').attr('placeholder', 'Search journals...');
+                        $('.dt-input').attr('placeholder', 'Search terms...');
 
                         // Sync publisher and business model filter buttons with restored state
                         $('.profit-status-button').removeClass('active');
