@@ -33,7 +33,6 @@ const COLUMN_ORDER = [
     'Institution Type',
     'Website',
     'Scimago Rank',
-    'Scimago Quartile',
     'H Index',
     'PCI Partner',
     'e-ISSN',
@@ -53,12 +52,11 @@ const COLUMN_DEFS = {
     8: 'The type of associated institution: Society/Association, University/Government, or Museum',
     9: 'Link to the journal\'s official website',
     10: 'SCImago Journal Rank (SJR): >1.0 = above average citation potential',
-    11: 'Field ranking: Q1 (top 25%) to Q4 (bottom 25%)',
-    12: 'Journal H-index: h papers from that journal were cited at least h times',
-    13: 'Partner of Peer Community In (free preprint peer review)',
-    14: 'Electronic ISSN (e-ISSN) of the journal',
-    15: 'Print ISSN (p-ISSN) of the journal',
-    16: 'Linking ISSN (ISSN-L) of the journal',
+    11: 'Journal H-index: h papers from that journal were cited at least h times',
+    12: 'Partner of Peer Community In (free preprint peer review)',
+    13: 'Electronic ISSN (e-ISSN) of the journal',
+    14: 'Print ISSN (p-ISSN) of the journal',
+    15: 'Linking ISSN (ISSN-L) of the journal',
 };
 
 // Mandatory columns that cannot be hidden
@@ -80,8 +78,7 @@ const FIELD_MAP = [
     'institution_type',// 8
     'website',         // 9
     'scimago_rank',    // 10
-    'scimago_quartile',// 11
-    'h_index',         // 12
+    'h_index',         // 11
     'pci_partner',     // 13
     'issn_e',          // 14
     'issn_p',          // 15
@@ -1035,7 +1032,7 @@ $(document).ready(function () {
                             targets: [3, 4, 5], columnControl: ['order']
                         },
                         {
-                            targets: [6, 8, 13],
+                            targets: [6, 8, 12],
                             columnControl: ['order', {
                                 extend: 'dropdown',
                                 icon: 'search',

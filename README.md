@@ -90,13 +90,9 @@ Each journal entry groups values by source for every field that has multi-source
   scimago_rank:
     scimago: 15.2
 
-  scimago_quartile:
+  quartile:
     scimago: "Q1 (Biology; Medicine)"
 ```
-
-Multi-source fields: `apc_euros`, `publisher`, `country`, `website`, `institution`,
-`business_model`, `scimago_rank`, `scimago_quartile`, `h_index`,
-`issn_e`, `issn_p`, `issn_l`, `pci_partner`.
 
 ### Adding a value Manually
 

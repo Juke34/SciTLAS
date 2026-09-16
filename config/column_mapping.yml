@@ -3,7 +3,7 @@
 # Canonical field names used across all sources:
 #   journal, issn_e, issn_p, issn_l, publisher, country, website,
 #   institution, apc_euros, business_model, scimago_rank,
-#   scimago_quartile, h_index, pci_partner, field
+#   quartile, h_index, pci_partner, field
 #
 # Private (transform-only) columns start with underscore.
 # Sources with enabled: false are skipped by build_dataset.py.
@@ -59,11 +59,10 @@ sources:
     columns:
       "Title":                  journal
       "SJR":                    scimago_rank
-      "Publisher":              publisher
-      "SJR Best Quartile":      _best_quartile    # combined with _categories → scimago_quartile
+      "SJR Best Quartile":      quartile
       "H index":                h_index
       "Country":                country
-      "Categories":             _categories       # used to format scimago_quartile
+      "Categories":             field
       "Open Access":            _open_access      # used to derive business_model
       "Open Access Diamond":    _open_access_diamond
       "Issn":                   _issn_raw         # comma-separated, classified via ISSN_type.csv
@@ -75,7 +74,9 @@ sources:
     separator: ","
     encoding: "utf-8"
     columns:
-      "Journal": journal    # presence in this CSV → pci_partner = "PCI friendly"
+      "Journal": journal
+    static_fields:
+      pci_partner: "PCI friendly"
 
   apc_dataverse:
     enabled: true

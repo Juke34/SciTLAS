@@ -41,37 +41,42 @@ CURRENT_YEAR = dt.datetime.now().year
 OUTPUT_YAML = Path("data/db.yml")
 ISSN_TYPE_FILE: Path = Path("")
 
-# Fields stored as {source: value} dicts in the output
-MULTI_SOURCE_FIELDS = [
-    "apc_euros",
-    "publisher",
-    "country",
-    "website",
-    "institution",
-    "business_model",
-    "scimago_rank",
-    "scimago_quartile",
-    "h_index",
-    "issn_e",
-    "issn_p",
-    "issn_l",
-    "pci_partner",
-    "field",
-]
 
-# Which canonical fields each source can contribute
-FIELDS_BY_SOURCE: dict[str, list[str]] = {
-    "doaj": ["apc_euros", "publisher", "country", "website", "institution", "issn_e", "issn_p", "field"],
-    "openapc": ["apc_euros", "publisher", "business_model", "issn_e", "issn_p", "issn_l"],
-    "scimago": [
-        "scimago_rank", "scimago_quartile", "h_index",
-        "publisher", "country", "business_model",
-        "issn_e", "issn_p", "issn_l", "field",
-    ],
-    "apc_dataverse": ["apc_euros", "publisher", "business_model"],
-    "pci_friendly": ["pci_partner"],
-    "daphnee": ["apc_euros", "publisher", "institution", "website", "publisher_type", "business_model", "scimago_rank", "pci_partner"],
-}
+def _build_field_map(config: dict) -> tuple[dict[str, list[str]], list[str]]:
+    """Derive FIELDS_BY_SOURCE and MULTI_SOURCE_FIELDS from the column mapping config.
+
+    Canonical field names are those mapped from source columns that do not start
+    with underscore (underscore-prefixed names are private/transform-only).
+    Static fields defined under each source's ``static_fields`` key are also
+    included.
+    """
+    sources_cfg: dict[str, dict] = config.get("sources", {})
+    fields_by_source: dict[str, list[str]] = {}
+    all_canonical: set[str] = set()
+
+    for src_name, src_cfg in sources_cfg.items():
+        fields: list[str] = []
+        seen: set[str] = set()
+
+        # From column mappings
+        for col_map in (src_cfg.get("columns") or {}).values():
+            if isinstance(col_map, str) and not col_map.startswith("_"):
+                if col_map not in seen:
+                    fields.append(col_map)
+                    seen.add(col_map)
+                    all_canonical.add(col_map)
+
+        # From static fields
+        for sf in (src_cfg.get("static_fields") or {}).values():
+            if isinstance(sf, str) and sf not in seen:
+                fields.append(sf)
+                seen.add(sf)
+                all_canonical.add(sf)
+
+        fields_by_source[src_name] = fields
+
+    multi_source_fields = sorted(all_canonical)
+    return fields_by_source, multi_source_fields
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -160,47 +165,6 @@ def _normalize_doaj_field(field_str: str | None) -> str | None:
         elif part:
             names.append(part)
     return "; ".join(names) if names else None
-
-
-def _extract_scimago_categories(categories_str: str | None) -> str | None:
-    """Extract category names from Scimago Categories string.
-    
-    Input:  "Biochemistry (Q2); Biophysics (Q2); Molecular Biology (Q3)"
-    Output: "Biochemistry; Biophysics; Molecular Biology"
-    """
-    if not categories_str:
-        return None
-    q_pat = re.compile(r"\(Q[1-4]\)")
-    names = []
-    seen = set()
-    for item in categories_str.split(";"):
-        name = q_pat.sub("", item).strip()
-        if name and name not in seen:
-            seen.add(name)
-            names.append(name)
-    return "; ".join(names) if names else None
-
-
-def format_scimago_quartile(categories_str: str | None, best_quartile: str | None) -> str | None:
-    """Return 'Q1 (Cat1; Cat2)' from Scimago Categories + SJR Best Quartile."""
-    if not categories_str:
-        return best_quartile
-    q_pat = re.compile(r"\(Q([1-4])\)")
-    extracted: list[tuple[str, str | None]] = []
-    seen: set[str] = set()
-    for item in categories_str.split(";"):
-        item = item.strip()
-        m = q_pat.search(item)
-        q = f"Q{m.group(1)}" if m else None
-        name = q_pat.sub("", item)
-        name = re.sub(r"\s*\(.*?\)\s*$", "", name).strip()
-        if name and name not in seen:
-            seen.add(name)
-            extracted.append((name, q))
-    best_items = [n for n, q in extracted if q == best_quartile]
-    if best_items:
-        return f"{best_quartile} ({'; '.join(best_items)})"
-    return best_quartile
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -370,25 +334,10 @@ def load_scimago(src_cfg: dict) -> pl.DataFrame | None:
             .alias("business_model")
         ).drop(["_open_access", "_open_access_diamond"])
 
-    # Format scimago_quartile from categories + best quartile
-    # Also extract category names for the 'field' column
-    if "_categories" in df.columns and "_best_quartile" in df.columns:
-        # Extract category names from "_categories" for the 'field' column BEFORE dropping
-        # Categories format: "Biochemistry (Q2); Biophysics (Q2)" → "Biochemistry; Biophysics"
-        df = df.with_columns(
-            pl.col("_categories").map_elements(
-                lambda v: _extract_scimago_categories(v) if v else None,
-                return_dtype=pl.Utf8,
-            ).alias("_scimago_categories_tmp")
-        )
-        df = df.with_columns(
-            pl.struct(["_categories", "_best_quartile"]).map_elements(
-                lambda s: format_scimago_quartile(s.get("_categories"), s.get("_best_quartile")),
-                return_dtype=pl.Utf8,
-            ).alias("scimago_quartile")
-        ).drop(["_categories", "_best_quartile"])
-        # Rename extracted categories to field
-        df = df.rename({"_scimago_categories_tmp": "field"})
+    # Extract category names from "_categories" for the 'field' column
+    # No longer needed — Categories is mapped directly to 'field' in config
+    if "_categories" in df.columns:
+        df = df.drop(["_categories", "_best_quartile"])
 
     # Classify ISSNs from Scimago raw field
     if "_issn_raw" in df.columns:
@@ -419,12 +368,12 @@ def load_scimago(src_cfg: dict) -> pl.DataFrame | None:
     return df
 
 
-def load_pci_friendly(src_cfg: dict) -> set[str]:
-    """Return set of normalised journal names that are PCI-friendly."""
+def load_pci_friendly(src_cfg: dict) -> pl.DataFrame | None:
+    """Return DataFrame with journal names and pci_partner = 'PCI friendly'."""
     df = load_raw_source(src_cfg)
     if df is None or "journal" not in df.columns:
-        return set()
-    return {norm_name(j) for j in df["journal"].to_list() if j}
+        return None
+    return df.with_columns(pl.lit("PCI friendly").alias("pci_partner"))
 
 
 def load_apc_dataverse(src_cfg: dict) -> pl.DataFrame | None:
@@ -534,21 +483,11 @@ def source_to_journals(
             entry[field][source_name] = v
 
 
-def enrich_pci(journals: dict[str, dict], pci_set: set[str]) -> None:
-    for j in journals.values():
-        if j["_norm_journal"] in pci_set:
-            if "pci_partner" not in j:
-                j["pci_partner"] = {}
-            if not isinstance(j["pci_partner"], dict):
-                j["pci_partner"] = {"base": j["pci_partner"]}
-            j["pci_partner"]["pci_friendly"] = "PCI friendly"
-
-
 # ──────────────────────────────────────────────────────────────────────────────
 # Manual overrides: load from existing YAML and re-inject
 # ──────────────────────────────────────────────────────────────────────────────
 
-def load_existing_manual_entries(path: Path) -> dict[str, dict[str, Any]]:
+def load_existing_manual_entries(path: Path, multi_source_fields: list[str]) -> dict[str, dict[str, Any]]:
     """Return {norm_journal: {field: manual_value}} from existing db.yml."""
     if not path.exists():
         return {}
@@ -562,7 +501,7 @@ def load_existing_manual_entries(path: Path) -> dict[str, dict[str, Any]]:
         if not nj:
             continue
         manual_fields: dict[str, Any] = {}
-        for field in MULTI_SOURCE_FIELDS:
+        for field in multi_source_fields:
             val = j.get(field)
             if isinstance(val, dict) and "manual" in val:
                 manual_fields[field] = val["manual"]
@@ -602,7 +541,7 @@ def _to_native(v: Any) -> Any:
     return v
 
 
-def journal_to_dict(j: dict) -> dict | None:
+def journal_to_dict(j: dict, multi_source_fields: list[str]) -> dict | None:
     """Produce a clean, serialisable dict for one journal entry."""
     name = _to_native(j.get("journal", ""))
     if not name:
@@ -618,7 +557,7 @@ def journal_to_dict(j: dict) -> dict | None:
         if v is not None:
             out[f] = v
 
-    for field in MULTI_SOURCE_FIELDS:
+    for field in multi_source_fields:
         val = j.get(field)
         if val is None:
             continue
@@ -634,10 +573,10 @@ def journal_to_dict(j: dict) -> dict | None:
     return out
 
 
-def write_output(journals: dict[str, dict], source_dates: dict[str, str], limit: int | None = None) -> None:
+def write_output(journals: dict[str, dict], source_dates: dict[str, str], multi_source_fields: list[str], limit: int | None = None) -> None:
     now = dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
     sources_meta = {src: {"date": date} for src, date in source_dates.items()}
-    journal_list = [d for j in journals.values() if (d := journal_to_dict(j)) is not None]
+    journal_list = [d for j in journals.values() if (d := journal_to_dict(j, multi_source_fields)) is not None]
     if limit is not None:
         journal_list = journal_list[:limit]
 
@@ -715,6 +654,7 @@ LOADERS = {
     "scimago": load_scimago,
     "daphnee": load_daphnee,
     "apc_dataverse": load_apc_dataverse,
+    "pci_friendly": load_pci_friendly,
 }
 
 
@@ -743,9 +683,11 @@ def main() -> int:
     if issn_type_file_str:
         ISSN_TYPE_FILE = Path(issn_type_file_str)
 
+    fields_by_source, multi_source_fields = _build_field_map(config)
+
     # ── Preserve manual overrides from previous run's output ───────
     print("[build] Loading existing manual overrides …")
-    manual_entries = load_existing_manual_entries(OUTPUT_YAML)
+    manual_entries = load_existing_manual_entries(OUTPUT_YAML, multi_source_fields)
     if manual_entries:
         print(f"[build]   Preserving manual entries for {len(manual_entries)} journal(s)")
 
@@ -771,12 +713,6 @@ def main() -> int:
 
         print(f"[build] Loading source: {src_name} …")
 
-        if src_name == "pci_friendly":
-            pci_set = load_pci_friendly(src_cfg)
-            print(f"[build]   {len(pci_set)} PCI-friendly journals")
-            enrich_pci(journals, pci_set)
-            continue
-
         loader = LOADERS.get(src_name)
         if loader is None:
             print(f"[build] Unknown source '{src_name}', skipping")
@@ -794,7 +730,7 @@ def main() -> int:
             continue
 
         print(f"[build]   {df.height} rows")
-        fields_to_enrich = FIELDS_BY_SOURCE.get(src_name, [])
+        fields_to_enrich = fields_by_source.get(src_name, [])
         source_to_journals(df, src_name, fields_to_enrich, journals)
 
     # ── Inject manual overrides ────────────────────────────────────
@@ -802,7 +738,7 @@ def main() -> int:
 
     # ── Write output ───────────────────────────────────────────────
     print("[build] Writing output …")
-    write_output(journals, source_dates, limit=args.limit)
+    write_output(journals, source_dates, multi_source_fields, limit=args.limit)
 
     if failures:
         print(f"[build] Note: {len(failures)} source(s) skipped: {', '.join(failures)}")
