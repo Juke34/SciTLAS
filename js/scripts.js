@@ -371,6 +371,21 @@ $(document).ready(function () {
 
         const updatedAt = modeDates[meta.col] || fallbackDates[meta.col] || '';
 
+        // Special handling for Journal column: show value once with sources as tooltip
+        if (meta.col === 0) {
+            const displayValue = escapeHtml(data || '');
+            if (!displayValue) {
+                return '';
+            }
+            const sourceData = getVisibleSourceData(row, meta.col);
+            const sourceKeys = sourceData.map(e => e.source).filter(Boolean);
+            if (sourceKeys.length > 0) {
+                const sourcesText = 'Sources: ' + sourceKeys.join(', ');
+                return '<span class="journal-source-tooltip" title="' + escapeHtml(sourcesText) + '">' + displayValue + '</span>';
+            }
+            return displayValue;
+        }
+
         // Render only source lines selected for FIELD.
         const sourceData = getVisibleSourceData(row, meta.col);
         if (sourceData.length === 0) {
@@ -381,27 +396,49 @@ $(document).ready(function () {
                 ? '<a href="' + escapeHtml(linkValue) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(data) + '</a>'
                 : escapeHtml(data || '');
         }
+
+        // Group entries by value: if multiple sources share the same value, show once with combined source prefix
+        const valueToSources = {};
+        for (const entry of sourceData) {
+            const val = entry.value || '';
+            if (!(val in valueToSources)) {
+                valueToSources[val] = [];
+            }
+            if (entry.source) {
+                valueToSources[val].push(entry.source);
+            }
+        }
+
         let html = '';
-        for (let s = 0; s < sourceData.length; s++) {
-            const entry = sourceData[s];
-            const safeVal = escapeHtml(entry.value);
-            const linkHtml = entry.source && asLink && linkValue
+        const entriesByGroup = [];
+        for (const val of Object.keys(valueToSources)) {
+            const sources = valueToSources[val];
+            entriesByGroup.push({ value: val, sources: sources, singleEntry: sources.length === 1 && !sourceData.find(e => e.value === val && e.source) ? sourceData.find(e => e.value === val) : null });
+        }
+
+        for (let g = 0; g < entriesByGroup.length; g++) {
+            const group = entriesByGroup[g];
+            const safeVal = escapeHtml(group.value);
+            let sourcePrefix = '';
+            if (group.sources.length > 0) {
+                if (group.sources.length === 1) {
+                    sourcePrefix = '<span class="source-label">' + escapeHtml(formatSourceName(group.sources[0])) + ':</span> ';
+                } else {
+                    sourcePrefix = '<span class="source-label">' + escapeHtml(group.sources.join('/')) + ':</span> ';
+                }
+            }
+            const linkHtml = group.sources.some(s => s) && asLink && linkValue
                 ? '<a href="' + escapeHtml(linkValue) + '" target="_blank" rel="noopener noreferrer">' + safeVal + '</a>'
                 : safeVal;
-            const sourceLabel = entry.source ? formatSourceName(entry.source) : '';
-            const hasMeta = updatedAt && (sourceData.length === 1);
-            if (sourceLabel) {
-                html += '<span class="source-label">' + escapeHtml(sourceLabel) + ':</span> ' + linkHtml;
-            } else {
-                html += linkHtml;
-            }
-            if (hasMeta) {
+            html += sourcePrefix + linkHtml;
+            if (updatedAt && entriesByGroup.length === 1) {
                 html += '<span class="cell-meta">Updated: ' + escapeHtml(updatedAt) + '</span>';
             }
-            if (s < sourceData.length - 1) {
+            if (g < entriesByGroup.length - 1) {
                 html += '<br>';
             }
         }
+
         return html;
     }
 

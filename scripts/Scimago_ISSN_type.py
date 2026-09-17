@@ -26,7 +26,6 @@ import time
 import urllib.error
 import urllib.request
 import polars as pl
-from libraries import format_issn
 
 
 DEFAULT_ISSN_TYPE_FILE = os.path.join("config", "ISSN_type.csv")
@@ -238,6 +237,29 @@ def extract_scimago_issns():
     assert len(issn_counts) > 0, f"No valid ISSNs extracted from {_scimago_file}"
     return issn_counts
 
+def format_issn(issn: str) -> str | None:
+    """Normalize an ISSN string to standard XXXX-XXXX format.
+    - Strips whitespace and non-alphanumeric characters except dashes
+    - If 8 consecutive digits (no dash), inserts dash at position 4
+    - Returns None if the result is not a valid-looking ISSN (not 9 chars XXXX-XXXX)
+    """
+    if issn is None:
+        return None
+    s = str(issn).strip()
+    if not s or s.upper() == "NA":
+        return None
+    # Remove all non-alphanumeric chars except dash
+    s = re.sub(r"[^0-9Xx]", "", s)
+    if len(s) == 8:
+        s = s[:4] + "-" + s[4:]
+    elif len(s) == 9 and s[4] == "-":
+        pass  # already formatted
+    else:
+        return None
+    # Validate: XXXX-XXXX where X is digit or 'X'
+    if not re.match(r"^[0-9]{4}-[0-9]{3}[0-9Xx]$", s):
+        return None
+    return s.upper()
 
 def main():
     parser = argparse.ArgumentParser(

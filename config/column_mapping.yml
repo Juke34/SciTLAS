@@ -1,11 +1,33 @@
-# Column name mappings for external data sources.
+# Configuration for column name mappings for external data sources.
 #
-# Canonical field names used across all sources:
-#   journal, issn_e, issn_p, issn_l, publisher, country, website,
-#   institution, apc_euros, business_model, scimago_rank,
-#   quartile, h_index, pci_partner, field
+# Column matching rules:
+#   - Column names in the `columns:` section use the ORIGINAL CSV column names
+#     (with original casing). These are matched case-insensitively after
+#     `load_raw_source()` lowercases all CSV column names in each DataFrame.
 #
-# Private (transform-only) columns start with underscore.
+# Two mapping formats are supported:
+#
+#   1. Shorthand (string value — rename only):
+#
+#       "Source Column": target_name
+#
+#      e.g.:
+#        "Journal title":   journal
+#
+#      The value after the colon is the target column name. Simple and concise.
+#      Use this when you only need to rename a column.
+#
+#   2. Nested (dict value — rename + value replacements):
+#
+#       "Source Column":
+#         target: target_name
+#         value_replacements:
+#           "old value 1": "new value 1"
+#           "old value 2": "new value 2"
+#
+#      Use this when you need both a column rename AND to transform values.
+#      Value replacements are applied case-insensitively after lowercasing.
+#
 # Sources with enabled: false are skipped by build_dataset.py.
 # Update `date` each time you re-download a source.
 
@@ -13,10 +35,50 @@
 # Points to a CSV (comma-separated: ISSN,Type) with columns ISSN and Type.
 # Type codes are semicolon-joined: p (print), e (electronic), l (linking).
 # Set to empty/relative path to disable, or use absolute path.
-issn_type_file: config/ISSN_type.csv.gz
+issn_type_file: data/data_raw/scimago/ISSN_type.csv.gz
+
+keep_columns:
+  - journal
+  - publisher
+  - country
+  - website
+  - institution
+  - apc_euros
+  - business_model
+  - scimago_rank
+  - quartile
+  - h_index
+  - pci_partner
+  - field
+  - period
+  - is_hybrid
+  - issn_e
+  - issn_p
+  - issn_l
+  - publisher type
+  - institution type
+  - alternative journal name
 
 sources:
 
+  # DOAJ columns: APC, APC amount, APC information URL, Added on Date, Alternative title,
+  # Author holds copyright without restrictions, Average number of weeks between article
+  # submission and publication, Continued By, Continues, Copyright information URL, Country
+  # of other organisation, Country of publisher, Deposit policy directory, Does the journal
+  # comply to DOAJ's definition of open access?, Has other fees, Journal EISSN (online
+  # version), Journal ISSN (print version), Journal license, Journal plagiarism screening
+  # policy, Journal title, Journal URL, Journal waiver policy (for developing country authors
+  # etc), Keywords, Languages in which the journal accepts manuscripts, Last Full Review
+  # Date, Last updated Date, LCC Codes, License attributes, Machine-readable CC licensing
+  # information embedded or displayed in articles, Mirror Journal, Most Recent Article
+  # Added, Number of Article Records, Open Journals Collective, Other fees information URL,
+  # Other organisation, Persistent article identifiers, Preservation information URL,
+  # Preservation Service: national library, Preservation Services, Publisher, Review
+  # process, Review process information URL, Subjects, Subscribe to Open, URL for deposit
+  # policy, URL for journal's aims & scope, URL for journal's instructions for authors,
+  # URL for license terms, URL for the Editorial Board page, URL in DOAJ, Waiver policy
+  # information URL, When did the journal start to publish all content using an open
+  # license?
   doaj:
     enabled: true
     date: ""           # e.g. "2026-01-10" — update when re-downloaded
@@ -25,7 +87,6 @@ sources:
     encoding: "utf-8"
     columns:
       "Journal title":                    journal
-      "Publisher":                        publisher
       "Country of publisher":             country
       "Other organisation":               institution
       "Journal URL":                      website
@@ -34,6 +95,9 @@ sources:
       "Journal EISSN (online version)":   issn_e
       "Subjects":                         field
 
+  # OpenAPC columns: doi, euro, indexed_in_crossref, institution, is_hybrid, issn,
+  # issn_electronic, issn_l, issn_print, journal_full_title, license_ref, period, pmcid,
+  # pmid, publisher, url, ut, doaj
   openapc:
     enabled: true
     date: ""
@@ -43,13 +107,14 @@ sources:
     columns:
       "journal_full_title":   journal
       "euro":                 apc_euros
-      "publisher":            publisher
       "issn_print":           issn_p
       "issn_electronic":      issn_e
-      "issn_l":               issn_l
-      "period":               _year       # used for recency filtering
-      "is_hybrid":            _is_hybrid  # used to derive business_model
 
+  # Scimago columns: %Female, Areas, Categories, Citable Docs. (3years), Citations /
+  # Doc. (2years), Country, Coverage, H index, Issn, Open Access, Open Access Diamond,
+  # Overton, Publisher, Rank, Ref. / Doc., Region, SJR, SJR Best Quartile, Sourceid,
+  # Title, Total Citations (3years), Total Docs. (2025), Total Docs. (3years), Total
+  # Refs., Type
   scimago:
     enabled: true
     date: ""
@@ -58,26 +123,26 @@ sources:
     encoding: "utf-8"
     columns:
       "Title":                  journal
-      "SJR":                    scimago_rank
+      "SJR":                    scimago rank
       "SJR Best Quartile":      quartile
-      "H index":                h_index
-      "Country":                country
-      "Categories":             field
-      "Open Access":            _open_access      # used to derive business_model
-      "Open Access Diamond":    _open_access_diamond
-      "Issn":                   _issn_raw         # comma-separated, classified via ISSN_type.csv
+      "Areas":                  field
 
+  # PCI Friendly columns: Economic model, Instructions to PCI authors interested to
+  # submit, Journal, Policy towards PCI recommended articles, Publisher (For-profit
+  # not-For-profit), scientific society or research organisation?
   pci_friendly:
     enabled: true
     date: ""
     file: data/data_raw/pci_friendly/PCI_friendly.csv.gz
     separator: ","
     encoding: "utf-8"
-    columns:
-      "Journal": journal
     static_fields:
       pci_partner: "PCI friendly"
 
+  # APC Dataverse columns: APC_CHF, APC_CAD, APC_date, APC_EUR, APC_EUR-originalORconverted,
+  # APC_GBP, APC_GBP-originalORconverted, APC_JPY, APC_JPY-originalORconverted, APC_USD,
+  # APC_USD-originalORconverted, APC_order, APC_source, APC_year, Comment, Collector,
+  # ISSN_1, ISSN_2, Journal, OA_status, APC_provided, Publisher, unique_id
   apc_dataverse:
     enabled: true
     date: ""
@@ -85,13 +150,11 @@ sources:
     separator: "\t"
     encoding: "utf8-lossy"
     columns:
-      "Journal":        journal
-      "Publisher":      publisher
       "APC_EUR":        apc_euros
-      "APC_year":       _year          # used for last-5-years filter
-      "OA_status":      _oa_status     # Gold→OA / Hybrid→Hybrid
-      "APC_provided":   _apc_provided  # filter: keep only "yes"
 
+
+  # Daphnee columns: APC €uros, Business model, Field, Institution, Institution type,
+  # Journal, PCI partner, Publisher, Publisher type, Scimago Rank, Website
   daphnee:
     enabled: true
     date: ""
@@ -99,12 +162,4 @@ sources:
     separator: ","
     encoding: "utf-8"
     columns:
-      "Journal":              journal
-      "Publisher":            publisher
-      "Institution":          institution
-      "Website":              website
-      "Publisher type":       publisher_type
-      "Business model":       business_model
       "APC €uros":            apc_euros
-      "Scimago Rank":         scimago_rank
-      "PCI partner":          pci_partner

@@ -11,6 +11,7 @@ python = ">=3.9"
 polars = ">=1.0"
 pyyaml = ">=6.0"
 nodejs = ">=18"
+pytest = ">=9.1.1,<10"
 
 [tasks]
 # Install all dependencies (Python + Node.js)
@@ -23,13 +24,16 @@ build = "npm run build"
 download-data = "python scripts/download_external_data.py --config config/data_resources.yml"
 
 # Build the master dataset
-build-dataset = "python scripts/build_dataset.py --config config/column_mapping.yml"
+build-dataset = "python scripts/build_dataset.py --config config/column_mapping.yml && python scripts/convert_yml_to_json.py"
 
 # Full setup: install deps, build vendor, download data, build dataset
-setup = { cmd = "bash -c 'npm install && npm run build && python scripts/download_external_data.py --config config/data_resources.yml && python scripts/build_dataset.py --config config/column_mapping.yml'" }
+setup = { cmd = "bash -c 'npm install && npm run build && python scripts/download_external_data.py --config config/data_resources.yml && python scripts/build_dataset.py --config config/column_mapping.yml && python scripts/convert_yml_to_json.py'" }
 
 # Local preview server
 serve = "python -m http.server 8000"
 
 # Quick start: full setup then serve
-preview = { cmd = "bash -c 'npm install && npm run build && python scripts/download_external_data.py --config config/data_resources.yml && python scripts/build_dataset.py --config config/column_mapping.yml && python -m http.server 8000'" }
+preview = { cmd = "bash -c 'npm install && npm run build && python scripts/download_external_data.py --config config/data_resources.yml && python scripts/build_dataset.py --config config/column_mapping.yml && python scripts/convert_yml_to_json.py && python -m http.server 8000'" }
+
+# Run the test suite
+test = "python -m pytest tests/"

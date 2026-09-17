@@ -9,10 +9,12 @@ Manual overrides added directly in data/db.yml under
 are preserved across runs (auto values are refreshed, manual ones never overwritten).
 
 Usage:
-    python3 scripts/build_dataset.py [--config config/column_mapping.yml] [--limit N]
+    python3 scripts/build_dataset.py [--config config/column_mapping.yml] [--limit N] [--sample]
 """
 from __future__ import annotations
 
+import polars as pl
+import unicodedata
 import argparse
 import datetime as dt
 import gzip
@@ -22,21 +24,6 @@ import sys
 from pathlib import Path
 from typing import Any
 
-import polars as pl
-
-sys.path.insert(0, str(Path(__file__).parent))
-from libraries import (
-    format_APC,
-    format_Scimago_Rank,
-    format_issn,
-    format_url,
-    load_csv,
-    norm_name,
-    normalize_institution,
-    normalize_publisher,
-    standardize_country_name,
-)
-
 CURRENT_YEAR = dt.datetime.now().year
 OUTPUT_YAML = Path("data/db.yml")
 ISSN_TYPE_FILE: Path = Path("")
@@ -44,38 +31,18 @@ ISSN_TYPE_FILE: Path = Path("")
 
 def _build_field_map(config: dict) -> tuple[dict[str, list[str]], list[str]]:
     """Derive FIELDS_BY_SOURCE and MULTI_SOURCE_FIELDS from the column mapping config.
-
-    Canonical field names are those mapped from source columns that do not start
-    with underscore (underscore-prefixed names are private/transform-only).
-    Static fields defined under each source's ``static_fields`` key are also
-    included.
+    
+    Uses the top-level `keep_columns` (global) to determine which fields are output
+    columns. All sources share the same keep_columns.
     """
+    keep_columns = config.get("keep_columns", [])
     sources_cfg: dict[str, dict] = config.get("sources", {})
     fields_by_source: dict[str, list[str]] = {}
-    all_canonical: set[str] = set()
 
     for src_name, src_cfg in sources_cfg.items():
-        fields: list[str] = []
-        seen: set[str] = set()
+        fields_by_source[src_name] = keep_columns
 
-        # From column mappings
-        for col_map in (src_cfg.get("columns") or {}).values():
-            if isinstance(col_map, str) and not col_map.startswith("_"):
-                if col_map not in seen:
-                    fields.append(col_map)
-                    seen.add(col_map)
-                    all_canonical.add(col_map)
-
-        # From static fields
-        for sf in (src_cfg.get("static_fields") or {}).values():
-            if isinstance(sf, str) and sf not in seen:
-                fields.append(sf)
-                seen.add(sf)
-                all_canonical.add(sf)
-
-        fields_by_source[src_name] = fields
-
-    multi_source_fields = sorted(all_canonical)
+    multi_source_fields = sorted(keep_columns)
     return fields_by_source, multi_source_fields
 
 
@@ -168,29 +135,70 @@ def _normalize_doaj_field(field_str: str | None) -> str | None:
 
 
 # ──────────────────────────────────────────────────────────────────────────────
-# Generic CSV loader with column rename from mapping config
+# Generic CSV loader — lowercases columns, applies value_replacements, NO filtering
 # ──────────────────────────────────────────────────────────────────────────────
 
 def load_raw_source(src_cfg: dict) -> pl.DataFrame | None:
-    """Load CSV file and rename columns per mapping; return None if file missing."""
+    """Load CSV file, lowercase ALL column names, apply value_replacements,
+    then rename columns per mapping; return None if file missing.
+
+    All CSV column names are lowercased to ensure consistent matching.
+    Value replacements are applied using case-insensitive matching against
+    the lowercased values.
+
+    No column filtering is performed — all CSV columns are kept.
+    No column renaming is performed unless the target differs from the source.
+    """
     file_path = Path(src_cfg.get("file", ""))
     if not file_path.exists():
         return None
     sep = src_cfg.get("separator", ",")
     enc = src_cfg.get("encoding", "utf-8")
-    col_map: dict[str, str] = src_cfg.get("columns", {})
+    raw_columns = src_cfg.get("columns", {})
+
+    # Load CSV and lowercase ALL column names
     try:
         df = load_csv(str(file_path), separator=sep, encoding=enc)
     except Exception as exc:
         print(f"  Warning: could not load {file_path}: {exc}")
         return None
-    missing = [c for c in col_map if c not in df.columns]
-    if missing:
-        print(f"  Warning: columns not found in {file_path.name}: {missing}")
-    existing = {c: r for c, r in col_map.items() if c in df.columns}
-    if not existing:
-        return None
-    return df.select(list(existing.keys())).rename(existing)
+    df = df.rename({col: col.lower() for col in df.columns})
+
+    # Build flat_map: lowercase source col name → target name
+    # Also build lowercase lookup for value_replacements
+    flat_map: dict[str, str] = {}
+    raw_columns_lower: dict[str, Any] = {}
+    for source_col, mapping in raw_columns.items():
+        lower_source = source_col.lower()
+        flat_map[lower_source] = (
+            mapping if isinstance(mapping, str)
+            else mapping.get("target", lower_source)
+        )
+        raw_columns_lower[lower_source] = mapping
+
+    # Apply column renames (only for columns that exist)
+    existing = {c: r for c, r in flat_map.items() if c in df.columns}
+    if existing:
+        df = df.rename(existing)
+
+    # ── Apply value_replacements on renamed columns (case-insensitive) ──
+    for source_col, mapping in raw_columns_lower.items():
+        if not isinstance(mapping, dict):
+            continue
+        target = mapping.get("target", source_col)
+        replacements = mapping.get("value_replacements")
+        if not replacements or target not in df.columns:
+            continue
+        # Build case-insensitive lookup: lowercase key → replacement value
+        str_replacements: dict[str, str] = {str(k).lower(): str(v) for k, v in replacements.items()}
+        df = df.with_columns(
+            pl.col(target).map_elements(
+                lambda v: str_replacements.get(v.lower(), v) if v else v,
+                return_dtype=pl.Utf8,
+            ).alias(target)
+        )
+
+    return df
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -261,19 +269,19 @@ def load_openapc(src_cfg: dict) -> pl.DataFrame | None:
             .alias("apc_euros")
         )
 
-    if "_year" in df.columns:
-        df = df.with_columns(pl.col("_year").cast(pl.Int64, strict=False).alias("_year"))
-        max_year_df = df.group_by("journal").agg(pl.col("_year").max().alias("_max_year"))
+    if "period" in df.columns:
+        df = df.with_columns(pl.col("period").cast(pl.Int64, strict=False).alias("period"))
+        max_year_df = df.group_by("journal").agg(pl.col("period").max().alias("_max_year"))
         df = df.join(max_year_df, on="journal", how="left")
         # Exclude journals whose most recent data is older than 3 years
         df = df.filter(pl.col("_max_year") >= (CURRENT_YEAR - 3))
         # Keep only most-recent-year rows
-        df = df.filter(pl.col("_year") == pl.col("_max_year")).drop(["_year", "_max_year"])
+        df = df.filter(pl.col("period") == pl.col("_max_year")).drop(["period", "_max_year"])
 
     # Derive business_model from is_hybrid before aggregation
-    if "_is_hybrid" in df.columns:
+    if "is_hybrid" in df.columns:
         df = df.with_columns(
-            pl.col("_is_hybrid").cast(pl.Utf8).str.to_lowercase().alias("_is_hybrid")
+            pl.col("is_hybrid").cast(pl.Utf8).str.to_lowercase().alias("is_hybrid")
         )
 
     # Aggregate per journal
@@ -282,17 +290,17 @@ def load_openapc(src_cfg: dict) -> pl.DataFrame | None:
         agg_exprs.append(pl.col("apc_euros").mean().cast(pl.Int64, strict=False).alias("apc_euros"))
     if "publisher" in df.columns:
         agg_exprs.append(pl.col("publisher").mode().first().alias("publisher"))
-    if "_is_hybrid" in df.columns:
+    if "is_hybrid" in df.columns:
         agg_exprs.append(
             pl.when(
-                pl.col("_is_hybrid").map_elements(
+                pl.col("is_hybrid").map_elements(
                     lambda v: 1.0 if v in ("1", "true", "yes") else 0.0, return_dtype=pl.Float64
                 ).mean() > 0.5
             )
             .then(pl.lit("Hybrid"))
             .otherwise(pl.lit(None))
             .first()
-            .alias("business_model")
+            .alias("business model")
         )
     for col in ("issn_e", "issn_p", "issn_l"):
         if col in df.columns:
@@ -300,8 +308,8 @@ def load_openapc(src_cfg: dict) -> pl.DataFrame | None:
 
     if agg_exprs:
         df = df.group_by("journal").agg(agg_exprs)
-    if "_is_hybrid" in df.columns:
-        df = df.drop("_is_hybrid")
+    if "is_hybrid" in df.columns:
+        df = df.drop("is_hybrid")
 
     for col in ("issn_e", "issn_p", "issn_l"):
         if col in df.columns:
@@ -320,39 +328,34 @@ def load_scimago(src_cfg: dict) -> pl.DataFrame | None:
     if df is None:
         return None
 
-    if "scimago_rank" in df.columns:
-        df = format_Scimago_Rank(df, "scimago_rank")
+    if "scimago rank" in df.columns:
+        df = format_Scimago_Rank(df, "scimago rank")
 
     # Derive business_model from OA flags
-    if "_open_access" in df.columns and "_open_access_diamond" in df.columns:
+    if "open access" in df.columns and "open access diamond" in df.columns:
         df = df.with_columns(
-            pl.when(pl.col("_open_access_diamond") == "Yes")
+            pl.when(pl.col("open access diamond") == "yes")
             .then(pl.lit("OA diamond"))
-            .when(pl.col("_open_access") == "Yes")
+            .when(pl.col("open access") == "yes")
             .then(pl.lit("OA"))
             .otherwise(pl.lit(None))
-            .alias("business_model")
-        ).drop(["_open_access", "_open_access_diamond"])
-
-    # Extract category names from "_categories" for the 'field' column
-    # No longer needed — Categories is mapped directly to 'field' in config
-    if "_categories" in df.columns:
-        df = df.drop(["_categories", "_best_quartile"])
+            .alias("business model")
+        ).drop(["open access", "open access diamond"])
 
     # Classify ISSNs from Scimago raw field
-    if "_issn_raw" in df.columns:
+    if "issn" in df.columns:
         issn_lookup = load_issn_type_lookup()
         df = df.with_columns([
-            pl.col("_issn_raw").map_elements(
+            pl.col("issn").map_elements(
                 lambda x: classify_scimago_issns(x, issn_lookup)[0], return_dtype=pl.Utf8
             ).alias("issn_e"),
-            pl.col("_issn_raw").map_elements(
+            pl.col("issn").map_elements(
                 lambda x: classify_scimago_issns(x, issn_lookup)[1], return_dtype=pl.Utf8
             ).alias("issn_p"),
-            pl.col("_issn_raw").map_elements(
+            pl.col("issn").map_elements(
                 lambda x: classify_scimago_issns(x, issn_lookup)[2], return_dtype=pl.Utf8
             ).alias("issn_l"),
-        ]).drop("_issn_raw")
+        ]).drop("issn")
 
     if "publisher" in df.columns:
         df = df.with_columns(
@@ -362,8 +365,8 @@ def load_scimago(src_cfg: dict) -> pl.DataFrame | None:
         df = df.with_columns(
             pl.col("country").map_elements(standardize_country_name, return_dtype=pl.Utf8).alias("country")
         )
-    if "h_index" in df.columns:
-        df = df.with_columns(pl.col("h_index").cast(pl.Int64, strict=False).alias("h_index"))
+    if "h index" in df.columns:
+        df = df.with_columns(pl.col("h index").cast(pl.Int64, strict=False).alias("h index"))
 
     return df
 
@@ -373,7 +376,7 @@ def load_pci_friendly(src_cfg: dict) -> pl.DataFrame | None:
     df = load_raw_source(src_cfg)
     if df is None or "journal" not in df.columns:
         return None
-    return df.with_columns(pl.lit("PCI friendly").alias("pci_partner"))
+    return df.with_columns(pl.lit("PCI friendly").alias("pci partner"))
 
 
 def load_apc_dataverse(src_cfg: dict) -> pl.DataFrame | None:
@@ -382,10 +385,10 @@ def load_apc_dataverse(src_cfg: dict) -> pl.DataFrame | None:
         return None
 
     # Keep only rows where APC was actually provided
-    if "_apc_provided" in df.columns:
+    if "apc_provided" in df.columns:
         df = df.filter(
-            pl.col("_apc_provided").cast(pl.Utf8).str.to_lowercase() == "yes"
-        ).drop("_apc_provided")
+            pl.col("apc_provided").cast(pl.Utf8).str.to_lowercase() == "yes"
+        ).drop("apc_provided")
 
     if "apc_euros" in df.columns:
         df = df.with_columns(
@@ -398,20 +401,20 @@ def load_apc_dataverse(src_cfg: dict) -> pl.DataFrame | None:
         df = df.filter(pl.col("apc_euros").is_not_null() & (pl.col("apc_euros") > 0))
 
     # Map OA status to business model
-    if "_oa_status" in df.columns:
+    if "oa_status" in df.columns:
         df = df.with_columns(
-            pl.col("_oa_status").map_elements(
+            pl.col("oa_status").map_elements(
                 lambda v: "OA" if v == "Gold" else ("Hybrid" if v == "Hybrid" else None),
                 return_dtype=pl.Utf8,
-            ).alias("business_model")
-        ).drop("_oa_status")
+            ).alias("business model")
+        ).drop("oa_status")
 
     # Keep last 5 years per journal
-    if "_year" in df.columns:
-        df = df.with_columns(pl.col("_year").cast(pl.Int64, strict=False).alias("_year"))
-        max_year_df = df.group_by("journal").agg(pl.col("_year").max().alias("_max_year"))
+    if "apc_year" in df.columns:
+        df = df.with_columns(pl.col("apc_year").cast(pl.Int64, strict=False).alias("apc_year"))
+        max_year_df = df.group_by("journal").agg(pl.col("apc_year").max().alias("_max_year"))
         df = df.join(max_year_df, on="journal", how="left")
-        df = df.filter(pl.col("_year") > (pl.col("_max_year") - 5)).drop(["_year", "_max_year"])
+        df = df.filter(pl.col("apc_year") > (pl.col("_max_year") - 5)).drop(["apc_year", "_max_year"])
 
     # Aggregate
     agg_exprs = []
@@ -419,8 +422,8 @@ def load_apc_dataverse(src_cfg: dict) -> pl.DataFrame | None:
         agg_exprs.append(pl.col("apc_euros").mean().cast(pl.Int64, strict=False).alias("apc_euros"))
     if "publisher" in df.columns:
         agg_exprs.append(pl.col("publisher").mode().first().alias("publisher"))
-    if "business_model" in df.columns:
-        agg_exprs.append(pl.col("business_model").mode().first().alias("business_model"))
+    if "business model" in df.columns:
+        agg_exprs.append(pl.col("business model").mode().first().alias("business model"))
     if agg_exprs:
         df = df.group_by("journal").agg(agg_exprs)
 
@@ -430,6 +433,47 @@ def load_apc_dataverse(src_cfg: dict) -> pl.DataFrame | None:
         )
     return df
 
+def load_daphnee(src_cfg: dict) -> pl.DataFrame | None:
+    """Return DataFrame with normalized values from daphnee."""
+    df = load_raw_source(src_cfg)
+    if df is None:
+        return None
+
+    if "apc_euros" in df.columns:
+        df = df.with_columns(
+            pl.col("apc_euros")
+            .cast(pl.Utf8)
+            .map_elements(format_APC, return_dtype=pl.Utf8)
+            .cast(pl.Int64, strict=False)
+            .alias("apc_euros")
+        )
+
+    if "pci partner" in df.columns:
+        df = df.with_columns(
+            pl.col("pci partner").map_elements(
+                lambda v: "PCI friendly" if "pci" in str(v).lower() else None,
+                return_dtype=pl.Utf8,
+            ).alias("pci partner")
+        )
+
+    if "website" in df.columns:
+        df = df.with_columns(
+            pl.col("website").map_elements(format_url, return_dtype=pl.Utf8).alias("website")
+        )
+    if "publisher" in df.columns:
+        df = df.with_columns(
+            pl.col("publisher").map_elements(normalize_publisher, return_dtype=pl.Utf8).alias("publisher")
+        )
+    if "institution" in df.columns:
+        df = df.with_columns(
+            pl.col("institution").map_elements(normalize_institution, return_dtype=pl.Utf8).alias("institution")
+        )
+    if "scimago rank" in df.columns:
+        df = df.with_columns(
+            pl.col("scimago rank").cast(pl.Float64, strict=False).alias("scimago rank")
+        )
+
+    return df
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Source joining
@@ -552,7 +596,7 @@ def journal_to_dict(j: dict, multi_source_fields: list[str]) -> dict | None:
     if fields_list:
         out["fields"] = sorted(fields_list)
 
-    for f in ("publisher_type", "institution_type", "alternative_journal_name"):
+    for f in ("publisher type", "institution type", "alternative journal name"):
         v = _to_native(j.get(f))
         if v is not None:
             out[f] = v
@@ -573,10 +617,28 @@ def journal_to_dict(j: dict, multi_source_fields: list[str]) -> dict | None:
     return out
 
 
-def write_output(journals: dict[str, dict], source_dates: dict[str, str], multi_source_fields: list[str], limit: int | None = None) -> None:
+def write_output(
+    journals: dict[str, dict],
+    source_dates: dict[str, str],
+    multi_source_fields: list[str],
+    keep_columns: list[str] | None = None,
+    limit: int | None = None,
+) -> None:
+    """Write the final db.yml output.
+
+    If `keep_columns` is provided, only those columns are included in the output.
+    """
     now = dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
     sources_meta = {src: {"date": date} for src, date in source_dates.items()}
     journal_list = [d for j in journals.values() if (d := journal_to_dict(j, multi_source_fields)) is not None]
+
+    # Filter to only keep_columns if specified
+    if keep_columns:
+        for entry in journal_list:
+            keys_to_remove = [k for k in entry if k not in ("journal", "fields") + tuple(keep_columns)]
+            for k in keys_to_remove:
+                del entry[k]
+
     if limit is not None:
         journal_list = journal_list[:limit]
 
@@ -594,68 +656,446 @@ def write_output(journals: dict[str, dict], source_dates: dict[str, str], multi_
         yaml.dump(payload, f, allow_unicode=True, sort_keys=False, default_flow_style=False)
     print(f"[build] Written: {OUTPUT_YAML}  ({len(journal_list)} journals)")
 
+
+#
+# Extra
+#
+
+def load_csv(file_path, **kwargs):
+    """
+    Load a CSV file, handling both compressed (.gz) and uncompressed files.
+    By default, all columns are read as Utf8 to avoid type inference issues.
+    """
+    if file_path.endswith(".gz"):
+        with gzip.open(file_path, "rb") as f:
+            return pl.read_csv(f, **kwargs)
+    else:
+        return pl.read_csv(file_path, **kwargs)
+
+def format_issn(issn: str) -> str | None:
+    """Normalize an ISSN string to standard XXXX-XXXX format.
+    - Strips whitespace and non-alphanumeric characters except dashes
+    - If 8 consecutive digits (no dash), inserts dash at position 4
+    - Returns None if the result is not a valid-looking ISSN (not 9 chars XXXX-XXXX)
+    """
+    if issn is None:
+        return None
+    s = str(issn).strip()
+    if not s or s.upper() == "NA":
+        return None
+    # Remove all non-alphanumeric chars except dash
+    s = re.sub(r"[^0-9Xx]", "", s)
+    if len(s) == 8:
+        s = s[:4] + "-" + s[4:]
+    elif len(s) == 9 and s[4] == "-":
+        pass  # already formatted
+    else:
+        return None
+    # Validate: XXXX-XXXX where X is digit or 'X'
+    if not re.match(r"^[0-9]{4}-[0-9]{3}[0-9Xx]$", s):
+        return None
+    return s.upper()
+
+def ascii_fallbacks(s: str) -> str:
+    """Handle characters that are not removed by unicode normalization.
+    """
+    # e.g. bad decoding of UTF-8 as Latin-1 or similar
+    mojibake = [("¬†", " "), ("√°√±", "an"), ("√º", "u"), ("√§", "a"),
+                ("√ß", "ç"), ("‚Äô", "'"), ("√©", "é"), ("√∫", "u"),
+                ("√o", "u"), ("√≠", "i"), ("√†", "à"), ("Äö", "")]
+    for a, b in mojibake:
+        if a in s:
+            s = s.replace(a, b)
+    # Normalize various dashes to ASCII hyphen
+    s = s.replace("–", "-").replace("—", "-").replace("−", "-")
+    return s
+
+
+def clean_string(name: str) -> str:
+    """General-purpose string cleaner for display/storage.
+    - Return empty string for None
+    - Unicode normalize to NFKC (compatibility decomposition + composition)
+    - Remove control and formatting characters (categories Cc, Cf)
+    - Replace non-breaking spaces with regular spaces
+    - Apply ASCII fallbacks for special letters and mojibake
+    - Collapse all whitespace runs to a single space and trim
+    """
+    if name is None:
+        return ""
+    s = str(name)
+    # Normalize the text to handle compatibility characters
+    s = unicodedata.normalize("NFKC", s)
+    # Remove control and formatting characters (e.g., zero-width joiners)
+    s = "".join(ch for ch in s if unicodedata.category(ch) not in {"Cc", "Cf"})
+    # Normalize various space types
+    s = s.replace("\u00A0", " ")  # non-breaking space to regular space
+    # Apply ASCII fallbacks and dash normalization (also fixes mojibake)
+    s = ascii_fallbacks(s)
+    # Collapse whitespace and trim
+    s = re.sub(r"\s+", " ", s).strip()
+    return s
+
+
+def strip_diacritics(text: str) -> str:
+    """Remove diacritics from a unicode string using NFKD normalization."""
+    if text is None:
+        return ""
+    norm = unicodedata.normalize("NFKD", str(text))
+    return "".join(ch for ch in norm if not unicodedata.combining(ch))
+
+
+def norm_name(text: str) -> str:
+    """Normalize names for duplicate detection.
+    - Lowercase
+    - Remove diacritics
+    - Replace any sequence of non-alphanumeric characters with a single space
+    - Collapse multiple spaces, strip leading/trailing spaces
+    """
+    if text is None:
+        return ""
+    s = strip_diacritics(clean_string(text)).lower()
+    if s.startswith("the "):
+        s = s.replace("the ", "", 1)
+    if s.startswith("la "):
+        s = s.replace("la ", "", 1)
+    if s.startswith("le "):
+        s = s.replace("le ", "", 1)
+    if s.startswith("les "):
+        s = s.replace("les ", "", 1)
+    if s.startswith("el "):
+        s = s.replace("el ", "", 1)
+    if s.startswith("los "):
+        s = s.replace("los ", "", 1)
+    if s.startswith("las "):
+        s = s.replace("las ", "", 1)
+    if s.startswith("a "):
+        s = s.replace("a ", "", 1)
+    if s.startswith("l'"):
+        s = s.replace("l'", "", 1)
+    if " an " in s:
+        s = s.replace(" an ", " ")
+    if " of " in s:
+        s = s.replace(" of ", " ")
+    if " l'" in s:
+        s = s.replace(" l'", " ")
+    if " and " in s:
+        s = s.replace(" and ", " ")
+    if "&" in s:
+        s = s.replace("&", " ")
+    # Remove anything between parentheses
+    s = re.sub(r"\(.*?\)", "", s)
+    # Remove any non [a-z0-9]
+    s = re.sub(r"[^a-z0-9]+", "", s)
+    # Collapse spaces and trim
+    s = re.sub(r"\s+", " ", s).strip()
+    return s
+
+
+def format_url(url: str) -> str:
+    """Format a single URL to normalized form."""
+    # Add https:// if http/https scheme is missing
+    if url is None:
+        return ""
+    s = str(url).strip()
+    if not re.match(r"^https?://", s, re.IGNORECASE):
+        s = "https://" + s
+    # if http instead of https, convert to https
+    if s.lower().startswith("http://"):
+        s = "https://" + s[7:]
+    return s
+
+def format_APC(apc: str) -> str:
+    """Format a single APC value to extract the integer part before any comma or period, removing non-digit characters."""
+    if apc is None:
+        return ""
+    s = str(apc)
+    # Their can be ";" as separator for multiple values, take the one that contains EUR
+    if ";" in s:
+        parts = s.split(";")
+        eur_parts = [p for p in parts if "eur" in p.lower()]
+        if eur_parts:
+            s = eur_parts[0]
+        else:
+            s = parts[0]
+    # Extract part before comma or period
+    s = re.split(r"[,.]", s)[0]
+    # Remove non-digit characters
+    s = re.sub(r"[^\d]", "", s)
+    return s
+
+
+def format_APC_Euros(df: pl.DataFrame, col: str = "APC Euros") -> pl.DataFrame:
+    """Format the 'APC Euros' column to be integer, extracting only the part before any comma or period, then removing non-digit characters."""
+    df = df.with_columns(
+        pl.col(col).map_elements(format_APC, return_dtype=pl.Utf8).cast(pl.Int64, strict=True)
+        .alias(col)
+    )
+    # assert there is no APC < 0 and APC > 20000
+    filter_invalid = df.filter((pl.col(col).is_not_null()) & ((pl.col(col) < 0) | (pl.col(col) > 20000)))
+    if filter_invalid.height > 0:
+        print("Invalid APC Euros values found:")
+        print(filter_invalid)
+    return df
+
+
+def format_Scimago_Rank(df: pl.DataFrame, col: str = "Scimago Rank") -> pl.DataFrame:
+    """Format the 'Scimago Rank' column to be a float, removing non-numeric characters."""
+    return df.with_columns(
+        pl.col(col)
+        .cast(pl.Utf8)
+        .str.replace_all(",", ".")
+        .str.replace_all(r"[^\d.]", "")
+        .cast(pl.Float64, strict=True)
+        .alias(col)
+    )
+
+
+def normalize_publisher(name: str) -> str:
+    """
+    Normalize publisher names to standard forms.
+    1. Map known variants to standard names.
+    2. Remove " Inc." suffix.
+    3. Handle specific known encoding issues.
+    4. Trim leading/trailing spaces.
+    5. Return empty string if name is None.
+    """
+    if name is None:
+        return ""
+    name_lower = name.lower()
+    if "BMC" in name or "biomed central" in name_lower:
+        return "Springer Nature (BioMed Central)"
+    elif "springer" in name_lower or "nature" == name_lower or "nature publishing group" in name_lower or "nature research" in name_lower or "nature portfolio" in name_lower:
+        return "Springer Nature"
+    elif "wiley" in name_lower:
+        return "John Wiley & Sons"
+    elif "de gruyter" in name_lower or "brill" in name_lower:
+        return "De Gruyter Brill"
+    elif "karger" in name_lower:
+        return "Karger Publishers"
+    elif "inderscience" in name_lower:
+        return "Inderscience Publishers"
+    elif ("taylor" in name_lower) and ("francis" in name_lower) and ("(" not in name_lower):
+        return "Taylor & Francis Group"
+    elif ("taylor" in name_lower) and ("francis" in name_lower):
+        return "Taylor & Francis Group (" + name.split("(", 1)[1]
+    elif "PeerJ" in name:
+        return "Taylor & Francis Group (PeerJ)"
+    elif ("sage" in name_lower) and ("(" not in name_lower):
+        return "Sage Publishing"
+    elif "sage publishing" in name_lower:
+        return "Sage Publishing (" + name.split("(", 1)[1]
+    elif "Cell" == name or "cell press" in name_lower:
+        return "Elsevier (Cell Press)"
+    elif "academic press" in name_lower:
+        return "Elsevier (Academic Press)"
+    elif "elsevier" in name_lower:
+        return "Elsevier"
+    elif "frontiers" in name_lower:
+        return "Frontiers Media SA"
+    elif "BMJ" in name:
+        return "BMJ Group"
+    elif "BioOne Complete" in name:
+        return "BioOne"
+    elif "OUP" in name or "oxford university press" in name_lower:
+        return "Oxford University Press (OUP)"
+    elif "CUP" in name or "cambridge university press" in name_lower:
+        return "Cambridge University Press (CUP)"
+    elif "AAAS" in name or "american association for the advancement of science" in name_lower:
+        return "American Association for the Advancement of Science (AAAS)"
+    elif "AACR" in name or "american association for cancer research" in name_lower:
+        return "American Association for Cancer Research (AACR)"
+    elif "ACS" in name or "american chemical society" in name_lower:
+        return "American Chemical Society (ACS)"
+    elif "AMA" in name or "american medical association" in name_lower:
+        return "American Medical Association (AMA)"
+    elif "APA" in name or "american psychological association" in name_lower:
+        return "American Psychological Association (APA)"
+    elif "APS" in name or "american physiological society" in name_lower:
+        return "American Physiological Society (APS)"
+    elif "ASM" in name or "american society for microbiology" in name_lower:
+        return "American Society for Microbiology (ASM)"
+    elif "ERS" in name or "european respiratory society" in name_lower:
+        return "European Respiratory Society (ERS)"
+    elif "public library of science" in name_lower or "plos" in name_lower:
+        return "Public Library of Science (PLoS)"
+    elif "PCI" in name or "peer community in" in name_lower:
+        return "Peer Community In"
+    elif "annual reviews" in name_lower:
+        return "Annual Reviews"
+    elif "lippincott" in name_lower and "williams" in name_lower and "wilkins" in name_lower:
+        return "Wolters Kluwer (Lippincott)"
+    elif "ovid technologies" in name_lower:
+        return "Wolters Kluwer (Ovid Technologies)"
+    elif "wolters kluwer" in name_lower and "(" not in name_lower and ")" not in name_lower:
+        return "Wolters Kluwer"
+    elif "bioscientifica" in name_lower:
+        return "Bioscientifica Ltd"
+    elif "mary ann liebert" in name_lower:
+        return "Sage Publishing (Mary Ann Liebert)"
+    elif "pensoft publishers" in name_lower or "pensoft" in name_lower:
+        return "Pensoft Publishers"
+    elif "CSIRO" in name or "commonwealth scientific and industrial research organisation" in name_lower:
+        return "CSIRO Publishing"
+    elif "MIT" in name and "mit press" in name_lower:
+        return "MIT Press"
+    elif "john libbey" in name_lower or "JLE" in name:
+        return "John Libbey Eurotext"
+    elif "national" in name_lower and "histoire" in name_lower and "naturelle" in name_lower:
+        return "Muséum national d'Histoire naturelle (MNHN)"
+    elif "korean society for microbiology and biotechnology" in name_lower or "KSBMB" in name:
+        return "Korean Society for Microbiology and Biotechnology (KSBMB)"
+    elif "cold spring harbor" in name_lower:
+        return "Cold Spring Harbor (CSH) Laboratory Press"
+    elif "pagepress" in name_lower or "page press publications" in name_lower:
+        return "PAGEPress Publications"
+    elif "PUF" in name or "presses universitaires de france" in name_lower:
+        return "Presses Universitaires de France (PUF)"
+    elif "company of biologists" in name_lower:
+        return "The Company of Biologists"
+    elif "royal society publishing" in name_lower or "the royal society" in name_lower:
+        return "The Royal Society"
+    elif "EDP Sciences" in name or "china science publishing & media" in name_lower:
+        return "China Science Publishing & Media (EDP Sciences)"
+    return str(clean_string(name))
+
+
+def standardize_country_name(name: str) -> str:
+    """Standardize country names to common abbreviations and names.
+    Maps various country name variants to standard forms.
+    """
+    if name is None:
+        return ""
+    s = str(name).strip()
+    if not s:
+        return ""
+
+    s_lower = s.lower()
+    mapping = {
+        "united states": "USA",
+        "united states of america": "USA",
+        "us": "USA",
+        "usa": "USA",
+        "united kingdom": "UK",
+        "great britain": "UK",
+        "uk": "UK",
+        "england": "UK",
+        "netherlands": "Netherlands",
+        "the netherlands": "Netherlands",
+        "holland": "Netherlands",
+        "germany": "Germany",
+        "deutschland": "Germany",
+        "uk / germany": "Germany / UK",
+        "france": "France",
+        "switzerland": "Switzerland",
+        "swiss": "Switzerland",
+        "spain": "Spain",
+        "españa": "Spain",
+        "italy": "Italy",
+        "italia": "Italy",
+        "canada": "Canada",
+        "australia": "Australia",
+        "china": "China",
+        "japan": "Japan",
+        "india": "India",
+        "brazil": "Brazil",
+        "brasil": "Brazil",
+        "mexico": "Mexico",
+        "méxico": "Mexico",
+        "argentina": "Argentina",
+        "russia": "Russia",
+        "russian federation": "Russia",
+        "south korea": "Republic of Korea (South Korea)",
+        "republic of Korea (south korea)": "Republic of Korea (South Korea)",
+        "korea": "Republic of Korea (South Korea)",
+        "republic of korea": "Republic of Korea (South Korea)",
+        "(republic of) korea": "Republic of Korea (South Korea)",
+        "new zealand": "New Zealand",
+        "poland": "Poland",
+        "portugal": "Portugal",
+        "austria": "Austria",
+        "belgium": "Belgium",
+        "denmark": "Denmark",
+        "finland": "Finland",
+        "sweden": "Sweden",
+        "norway": "Norway",
+        "ireland": "Ireland",
+        "czech republic": "Czech Republic",
+        "czechia": "Czech Republic",
+        "hungary": "Hungary",
+        "romania": "Romania",
+        "greece": "Greece",
+        "turkey": "Turkey",
+        "türkiye": "Turkey",
+        "south africa": "South Africa",
+        "egypt": "Egypt",
+        "iran": "Iran",
+        "islamic republic of iran": "Iran",
+        "israel": "Israel",
+        "saudi arabia": "Saudi Arabia",
+    }
+
+    if s_lower in mapping:
+        return mapping[s_lower]
+    # Return capitalized version if not in mapping
+    return s
+
+
+def normalize_institution(name: str) -> str:
+    """ Normalize institution names by stripping leading/trailing spaces.
+    Return empty string if name is None.
+    """
+    if name is None:
+        return ""
+    return str(clean_string(name))
+
 # ──────────────────────────────────────────────────────────────────────────────
 # Main
 # ──────────────────────────────────────────────────────────────────────────────
-
-def load_daphnee(src_cfg: dict) -> pl.DataFrame | None:
-    df = load_raw_source(src_cfg)
-    if df is None:
-        return None
-
-    if "apc_euros" in df.columns:
-        df = df.with_columns(
-            pl.col("apc_euros")
-            .cast(pl.Utf8)
-            .map_elements(format_APC, return_dtype=pl.Utf8)
-            .cast(pl.Int64, strict=False)
-            .alias("apc_euros")
-        )
-
-    if "business_model" in df.columns:
-        df = df.with_columns(
-            pl.col("business_model").map_elements(
-                lambda v: v.lower().replace("_", " ") if v else None,
-                return_dtype=pl.Utf8,
-            ).alias("business_model")
-        )
-
-    if "pci_partner" in df.columns:
-        df = df.with_columns(
-            pl.col("pci_partner").map_elements(
-                lambda v: "PCI friendly" if "pci" in str(v).lower() else None,
-                return_dtype=pl.Utf8,
-            ).alias("pci_partner")
-        )
-
-    if "website" in df.columns:
-        df = df.with_columns(
-            pl.col("website").map_elements(format_url, return_dtype=pl.Utf8).alias("website")
-        )
-    if "publisher" in df.columns:
-        df = df.with_columns(
-            pl.col("publisher").map_elements(normalize_publisher, return_dtype=pl.Utf8).alias("publisher")
-        )
-    if "institution" in df.columns:
-        df = df.with_columns(
-            pl.col("institution").map_elements(normalize_institution, return_dtype=pl.Utf8).alias("institution")
-        )
-    if "scimago_rank" in df.columns:
-        df = df.with_columns(
-            pl.col("scimago_rank").cast(pl.Float64, strict=False).alias("scimago_rank")
-        )
-
-    return df
-
 
 LOADERS = {
     "doaj": load_doaj,
     "openapc": load_openapc,
     "scimago": load_scimago,
-    "daphnee": load_daphnee,
     "apc_dataverse": load_apc_dataverse,
     "pci_friendly": load_pci_friendly,
+    "daphnee": load_daphnee,
 }
+
+
+# Mapping of source names to their sample file replacements
+SOURCE_SAMPLE_MAP = {
+    "doaj": "tests/fixtures/doaj_sample.csv",
+    "openapc": "tests/fixtures/openapc_sample.csv",
+    "scimago": "tests/fixtures/scimago_sample.csv",
+    "pci_friendly": "tests/fixtures/pci_friendly_sample.csv",
+    "apc_dataverse": "tests/fixtures/apc_dataverse_sample.csv",
+    "daphnee": "tests/fixtures/daphnee_sample.csv",
+}
+
+# ISSN type file for test mode
+ISSN_TYPE_SAMPLE = "tests/fixtures/ISSN_type_sample.csv"
+
+
+def _apply_sample_mode(sources_cfg: dict[str, dict], issn_type_file: Path | None) -> tuple[dict[str, dict], Path | None]:
+    """When --sample is used, replace file paths with their sample equivalents."""
+    sample_sources = {}
+    for src_name, src_cfg in sources_cfg.items():
+        copy = dict(src_cfg)
+        orig_file = src_cfg.get("file", "")
+        if src_name in SOURCE_SAMPLE_MAP:
+            sample_file = SOURCE_SAMPLE_MAP[src_name]
+            if Path(sample_file).exists():
+                copy["file"] = sample_file
+                print(f"[sample] {src_name}: {orig_file} -> {sample_file}")
+        sample_sources[src_name] = copy
+
+    sample_issn = None
+    if issn_type_file and issn_type_file.name.startswith("ISSN_type"):
+        sample_issn = Path(ISSN_TYPE_SAMPLE)
+        if not sample_issn.exists():
+            sample_issn = None
+
+    return sample_sources, sample_issn
 
 
 def main() -> int:
@@ -668,6 +1108,10 @@ def main() -> int:
     parser.add_argument(
         "--limit", type=int, default=None,
         help="Limit the number of journal entries written to output (for testing)"
+    )
+    parser.add_argument(
+        "--sample", action="store_true",
+        help="Use 5% sample files from tests/fixtures/ instead of raw data"
     )
     args = parser.parse_args()
 
@@ -683,7 +1127,13 @@ def main() -> int:
     if issn_type_file_str:
         ISSN_TYPE_FILE = Path(issn_type_file_str)
 
+    # ── Apply sample mode if requested ───────────────────────────────
+    if args.sample:
+        print("[sample] Using 5% sample files from tests/fixtures/ …")
+        sources_cfg, ISSN_TYPE_FILE = _apply_sample_mode(sources_cfg, ISSN_TYPE_FILE)
+
     fields_by_source, multi_source_fields = _build_field_map(config)
+    keep_columns = config.get("keep_columns", [])
 
     # ── Preserve manual overrides from previous run's output ───────
     print("[build] Loading existing manual overrides …")
@@ -738,7 +1188,13 @@ def main() -> int:
 
     # ── Write output ───────────────────────────────────────────────
     print("[build] Writing output …")
-    write_output(journals, source_dates, multi_source_fields, limit=args.limit)
+    write_output(
+        journals,
+        source_dates,
+        multi_source_fields,
+        keep_columns=keep_columns,
+        limit=args.limit,
+    )
 
     if failures:
         print(f"[build] Note: {len(failures)} source(s) skipped: {', '.join(failures)}")

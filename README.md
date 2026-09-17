@@ -199,4 +199,38 @@ pixi run build-dataset                 # Build the master dataset
 # Start the local preview server
 pixi run serve
 # Then open http://localhost:8000
+
+### Tests
+
+The test suite uses 5% sample files from each raw data source, so it runs
+in about a minute with full coverage of all sources.
+
+```bash
+# Run all tests
+pixi run test
+
+# Or with pytest directly
+python -m pytest tests/ -v
 ```
+
+The test suite is split into two files:
+
+| File | Purpose |
+|------|---------|
+| `tests/test_loaders.py` | Unit tests for each source loader and utility functions |
+| `tests/test_build.py` | Integration test that runs `build_dataset.py --limit N` and checks output |
+
+Fixture data lives in `tests/fixtures/`. Each fixture is a 5% random sample
+of its corresponding raw source file:
+
+| Fixture file | Source | Rows |
+|--------------|--------|------|
+| `doaj_sample.csv` | DOAJ raw data | ~1,165 |
+| `openapc_sample.csv` | OpenAPC raw data | ~13,407 |
+| `scimago_sample.csv` | Scimago raw data | ~1,609 |
+| `pci_friendly_sample.csv` | PCI Friendly list | ~106 |
+| `apc_dataverse_sample.csv` | APC Dataverse raw data | ~1,830 |
+| `daphnee_sample.csv` | Daphnee raw data | ~699 |
+| `ISSN_type_sample.csv` | ISSN type lookup | ~53,914 |
+
+The full dataset is available under `data/data_raw/` for reference.

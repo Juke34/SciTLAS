@@ -446,6 +446,12 @@ table.dataTable tr.university-press-row:hover {
     line-height: 1.2;
 }
 
+.journal-source-tooltip {
+    cursor: help;
+    text-decoration: underline dotted #a0aec0;
+    text-underline-offset: 2px;
+}
+
 .source-label {
     font-weight: 600;
     color: #4a5568;
