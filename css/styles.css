@@ -186,7 +186,7 @@ table.dataTable tr.university-press-row:hover {
     background-color: #ebf4ff;
 }
 
-#journalTable_wrapper .dt-input {
+#journalTable_wrapper .dt-input:not(select) {
     margin-bottom: 0;
     width: auto;
     box-sizing: border-box;
@@ -207,12 +207,12 @@ table.dataTable tr.university-press-row:hover {
     background-size: 16px 16px;
 }
 
-#journalTable_wrapper .dt-input::placeholder {
+#journalTable_wrapper .dt-input:not(select)::placeholder {
     color: #a0aec0;
 }
 
 @media (max-width: 768px) {
-    #journalTable_wrapper .dt-input {
+    #journalTable_wrapper .dt-input:not(select) {
         text-align: center;
         margin-bottom: 0;
         padding-right: 5px;
@@ -237,7 +237,7 @@ table.dataTable tr.university-press-row:hover {
 }
 
 @media (max-width: 480px) {
-    #journalTable_wrapper .dt-input {
+    #journalTable_wrapper .dt-input:not(select) {
         text-align: center;
         gap: 8px;
         justify-content: center;
@@ -260,6 +260,7 @@ table.dataTable tr.university-press-row:hover {
     border-radius: 6px;
     font-family: 'Roboto', sans-serif;
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+    background-image: none;
 }
 
 #journalTable_wrapper .dt-info {

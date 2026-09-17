@@ -785,7 +785,7 @@ $(document).ready(function () {
 
         searchDebounceTimer = setTimeout(function () {
             if (dataTable) {
-                dataTable.page(0).draw('page');
+                dataTable.page(0).draw();
             }
         }, 20);
     });
@@ -810,7 +810,7 @@ $(document).ready(function () {
 
         searchDebounceTimer = setTimeout(function () {
             if (dataTable) {
-                dataTable.page(0).draw('page');
+                dataTable.page(0).draw();
             }
         }, 20);
     });
@@ -904,7 +904,6 @@ $(document).ready(function () {
                 $.fn.dataTable.ext.search.push(function (settings, data, dataIndex) {
                     if (!settings.nTable || settings.nTable.id !== 'journalTable') return true;
                     const row = settings.aoData[dataIndex] ? settings.aoData[dataIndex]._aData : null;
-                    if (!rowPassesFieldSourceFilter(row)) return false;
                     if (currentMinAPC === '0' && currentMaxAPC === '5000') return true;
                     if (row && row.__apcBin === -2) {
                         return currentMinAPC === '0';
