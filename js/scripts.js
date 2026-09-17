@@ -20,73 +20,34 @@ function generateApcBins(numBins, maxApc = 5000) {
     return bins;
 }
 
-// Column definitions for the table
-const COLUMN_ORDER = [
-    'Journal',
-    'FIELD',
-    'Publisher',
-    'Publisher Type',
-    'Business Model',
-    'APC (\u20ac)',
-    'Country (Publisher)',
-    'Institution',
-    'Institution Type',
-    'Website',
-    'Scimago Rank',
-    'H Index',
-    'PCI Partner',
-    'e-ISSN',
-    'p-ISSN',
-    'ISSN-L',
-];
+// Column definitions for the table — built dynamically from _frontend_config
+let COLUMN_ORDER = [];
+let COLUMN_DEFS = {};
+let MANDATORY_HEADERS = new Set();
+let DEFAULT_VISIBLE_HEADERS = new Set();
+let FIELD_MAP = [];
 
-const COLUMN_DEFS = {
-    0: 'Official journal names might differ from the name on the list.',
-    1: 'Scientific field(s) of the journal (use the dropdown above the column to select the source)',
-    2: 'The company or organization that publishes the journal.',
-    3: 'Main: For-profit, Non-profit, or University Press.',
-    4: 'Revenue model of the publisher: Subscription, Hybrid, OA (Open Access), or OA Diamond (free for authors and readers)',
-    5: 'Article Processing Charges in euros (most recent year based on OpenAPC)',
-    6: 'Country where the publisher is headquartered',
-    7: 'The scientific society, university, or government institution associated with the journal, if any.',
-    8: 'The type of associated institution: Society/Association, University/Government, or Museum',
-    9: 'Link to the journal\'s official website',
-    10: 'SCImago Journal Rank (SJR): >1.0 = above average citation potential',
-    11: 'Journal H-index: h papers from that journal were cited at least h times',
-    12: 'Partner of Peer Community In (free preprint peer review)',
-    13: 'Electronic ISSN (e-ISSN) of the journal',
-    14: 'Print ISSN (p-ISSN) of the journal',
-    15: 'Linking ISSN (ISSN-L) of the journal',
-};
-
-// Mandatory columns that cannot be hidden
-const MANDATORY_HEADERS = new Set(['Journal', 'Publisher Type', 'Business Model', 'APC (\u20ac)']);
-
-// Default visible columns at load
-const DEFAULT_VISIBLE_HEADERS = new Set(['Journal', 'FIELD', 'Publisher', 'Publisher Type', 'Business Model', 'APC (\u20ac)']);
-
-// Multi-source field mapping: internal column index -> JSON field name
-const FIELD_MAP = [
-    'journal',         // 0
-    'field',           // 1
-    'publisher',       // 2
-    'publisher_type',  // 3
-    'business_model',  // 4
-    'apc_euros',       // 5
-    'country',         // 6
-    'institution',     // 7
-    'institution_type',// 8
-    'website',         // 9
-    'scimago_rank',    // 10
-    'h_index',         // 11
-    'pci_partner',     // 13
-    'issn_e',          // 14
-    'issn_p',          // 15
-    'issn_l',          // 16
-];
+function buildColumnConfig(frontendConfig) {
+    if (!frontendConfig || !frontendConfig.columns) return;
+    const columns = frontendConfig.columns;
+    COLUMN_ORDER = columns.map(c => c.display);
+    COLUMN_DEFS = {};
+    MANDATORY_HEADERS = new Set();
+    DEFAULT_VISIBLE_HEADERS = new Set();
+    FIELD_MAP = [];
+    columns.forEach((c, i) => {
+        COLUMN_DEFS[i] = c.tooltip;
+        FIELD_MAP.push(c.field);
+        if (c.mandatory) MANDATORY_HEADERS.add(c.display);
+        if (c.default_visible) DEFAULT_VISIBLE_HEADERS.add(c.display);
+    });
+}
 
 // Active field sources for the FIELD column toggle.
 let activeFieldSources = new Set();
+
+// Active data sources for the source toggle buttons.
+let activeSources = new Set();
 
 function formatSourceName(source) {
     return source
@@ -104,6 +65,27 @@ function getFieldSourceKeys(journals) {
                     sources.add(source);
                 }
             });
+        }
+    });
+    return Array.from(sources).sort();
+}
+
+/**
+ * Get all unique data sources across all fields of all journals.
+ * Scans every column, not just FIELD.
+ */
+function getAllSourceKeys(journals) {
+    const sources = new Set();
+    journals.forEach(function (journal) {
+        for (const key of Object.keys(journal)) {
+            const val = journal[key];
+            if (val && typeof val === 'object' && !Array.isArray(val)) {
+                for (const src of Object.keys(val)) {
+                    if (val[src] != null && val[src] !== '') {
+                        sources.add(src);
+                    }
+                }
+            }
         }
     });
     return Array.from(sources).sort();
@@ -178,10 +160,10 @@ function getAllFieldSources(fieldData) {
 }
 
 /**
- * Resolve a multi-source field value to a single value (fallback for non-inline display).
- * Priority: manual override > community source > auto source > first source.
+ * Resolve a multi-source field value to a single value, respecting active sources.
+ * Priority: first active source > first available source.
  */
-function resolveFieldValue(fieldData, valueMode) {
+function resolveFieldValue(fieldData, activeSources) {
     if (Array.isArray(fieldData)) {
         return {value: fieldData.join(', '), date: ''};
     }
@@ -194,7 +176,16 @@ function resolveFieldValue(fieldData, valueMode) {
         return {value: '', date: ''};
     }
 
-    // Default: first source value
+    // Try active sources first
+    if (activeSources && activeSources.size > 0) {
+        for (const src of activeSources) {
+            if (src in fieldData && fieldData[src] != null && fieldData[src] !== '') {
+                return {value: typeof fieldData[src] === 'string' ? fieldData[src] : String(fieldData[src]), date: ''};
+            }
+        }
+    }
+
+    // Fallback: first source value
     const keys = Object.keys(fieldData);
     if (keys.length === 0) {
         return {value: '', date: ''};
@@ -206,38 +197,28 @@ function resolveFieldValue(fieldData, valueMode) {
 /**
  * Convert the db.json journal structure to a flat array row for DataTables.
  */
-function journalToRow(journal, valueMode) {
+function journalToRow(journal, activeSources) {
     const row = [];
-    row.__autoValues = [];
-    row.__communityValues = [];
-    row.__autoDates = [];
-    row.__communityDates = [];
     row.__sourceData = []; // Store all source values for multi-source columns
 
     for (let i = 0; i < FIELD_MAP.length; i++) {
         const jsonField = FIELD_MAP[i];
         const fieldData = journal[jsonField];
 
-        const autoResult = resolveFieldValue(fieldData, 'auto');
-        const communityResult = resolveFieldValue(fieldData, 'community');
+        const resolved = resolveFieldValue(fieldData, activeSources);
+        let effectiveValue = resolved.value || '';
 
-        row.__autoValues.push(autoResult.value);
-        row.__communityValues.push(communityResult.value);
-        row.__autoDates.push(autoResult.date);
-        row.__communityDates.push(communityResult.date);
-
-        // Store all source data for every column
-        row.__sourceData.push(getAllFieldSources(fieldData));
-
-        // Effective value for search/filtering — use auto value, fallback to first available source
-        let effectiveValue = autoResult.value;
+        // Fallback: first available source value if resolved is empty
         if (!effectiveValue && fieldData && typeof fieldData === 'object') {
             for (const k of Object.keys(fieldData)) {
                 if (fieldData[k]) { effectiveValue = fieldData[k]; break; }
             }
         }
-        if (!effectiveValue) effectiveValue = communityResult.value;
-        row.push(effectiveValue || '');
+        if (!effectiveValue) effectiveValue = '';
+        row.push(effectiveValue);
+
+        // Store all source data for every column
+        row.__sourceData.push(getAllFieldSources(fieldData));
     }
 
     // Pre-compute APC bin index for histogram optimization
@@ -263,10 +244,11 @@ function journalToRow(journal, valueMode) {
 /**
  * Parse db.json data into DataTable-ready format.
  */
-function parseDbJson(journals, valueMode) {
+function parseDbJson(journals, activeSources) {
     console.time('parseDbJson');
     const data = [];
     const fieldSources = getFieldSourceKeys(journals);
+    const allDataSources = getAllSourceKeys(journals);
 
     if (activeFieldSources.size === 0 ||
         Array.from(activeFieldSources).some(source => !fieldSources.includes(source))) {
@@ -276,7 +258,7 @@ function parseDbJson(journals, valueMode) {
     for (let i = 0; i < journals.length; i++) {
         const journal = journals[i];
         if (!journal || !journal.journal) continue;
-        const row = journalToRow(journal, valueMode);
+        const row = journalToRow(journal, activeSources);
         data.push(row);
     }
 
@@ -288,7 +270,8 @@ function parseDbJson(journals, valueMode) {
         mandatoryHeaders: MANDATORY_HEADERS,
         apcBins: generateApcBins(APC_HISTOGRAM_BINS),
         fieldSources,
-        hasCommunityData: false  // Not applicable for this data format
+        allSources: allDataSources,
+        hasCommunityData: false
     };
 }
 
@@ -300,6 +283,10 @@ function renderHeaders(headers) {
         const colDef = COLUMN_DEFS[index];
         if (colDef) {
             const $icon = $('<span>').attr('tabindex', '0').text(headerText);
+            if (index === 11) {
+                const $infoIcon = $('<span>').addClass('modal-trigger').attr('data-modal', 'impactFactorModal').attr('tabindex', '0').text('\u24d7');
+                $icon.append($infoIcon);
+            }
             $th.append($icon);
             tippy($icon[0], {
                 content: colDef,
@@ -333,6 +320,7 @@ $(document).ready(function () {
     let currentPublisherTypeFilter = 'all';
     let currentBusinessModelFilter = 'all';
     let currentValueMode = 'auto';
+    let activeSources = new Set();
     let lastHistogramSnapshot = null;
     let cachedApcBins = generateApcBins(APC_HISTOGRAM_BINS);
     let searchDebounceTimer = null;
@@ -361,15 +349,6 @@ $(document).ready(function () {
         if (type !== 'display') {
             return data;
         }
-
-        const modeDates = currentValueMode === 'community'
-            ? (row.__communityDates || [])
-            : (row.__autoDates || []);
-        const fallbackDates = currentValueMode === 'community'
-            ? (row.__autoDates || [])
-            : (row.__communityDates || []);
-
-        const updatedAt = modeDates[meta.col] || fallbackDates[meta.col] || '';
 
         // Special handling for Journal column: show value once with sources as tooltip
         if (meta.col === 0) {
@@ -413,7 +392,7 @@ $(document).ready(function () {
         const entriesByGroup = [];
         for (const val of Object.keys(valueToSources)) {
             const sources = valueToSources[val];
-            entriesByGroup.push({ value: val, sources: sources, singleEntry: sources.length === 1 && !sourceData.find(e => e.value === val && e.source) ? sourceData.find(e => e.value === val) : null });
+            entriesByGroup.push({ value: val, sources: sources });
         }
 
         for (let g = 0; g < entriesByGroup.length; g++) {
@@ -431,9 +410,6 @@ $(document).ready(function () {
                 ? '<a href="' + escapeHtml(linkValue) + '" target="_blank" rel="noopener noreferrer">' + safeVal + '</a>'
                 : safeVal;
             html += sourcePrefix + linkHtml;
-            if (updatedAt && entriesByGroup.length === 1) {
-                html += '<span class="cell-meta">Updated: ' + escapeHtml(updatedAt) + '</span>';
-            }
             if (g < entriesByGroup.length - 1) {
                 html += '<br>';
             }
@@ -443,18 +419,7 @@ $(document).ready(function () {
     }
 
     function syncValueModeButtons(hasCommunityData) {
-        const autoBtn = $('#valueModeAuto');
-        const communityBtn = $('#valueModeCommunity');
-        const hint = $('#valueModeHint');
-
-        // Community mode not available with db.json format
-        communityBtn.prop('disabled', true).addClass('disabled');
-        if (currentValueMode === 'community') {
-            currentValueMode = 'auto';
-        }
-        autoBtn.addClass('active');
-        communityBtn.removeClass('active');
-        hint.text('Showing latest automatic values from all data sources.');
+        // No longer needed — replaced by source toggle buttons
     }
 
     function buildZeroRecordsMessage() {
@@ -518,15 +483,39 @@ $(document).ready(function () {
         }
     }
 
-    // Value mode toggle (disabled for community mode)
-    $('#valueModeAuto').on('click', function () {
-        if (currentValueMode === 'auto') return;
-        currentValueMode = 'auto';
-        syncValueModeButtons(false);
-        if (dataTable) {
-            dataTable.page(0).draw('page');
+    // Source toggle buttons — dynamically generated from data sources
+    function createSourceToggleButtons(allSources, currentSources) {
+        const container = $('#valueModeToggle');
+        container.empty();
+        currentSources = currentSources || new Set(allSources);
+
+        for (const source of allSources) {
+            const isActive = currentSources.has(source);
+            const $btn = $('<button>')
+                .addClass('data-source-button')
+                .addClass('source-toggle-button')
+                .attr('data-source', source)
+                .text(formatSourceName(source))
+                .toggleClass('active', isActive)
+                .on('click', function () {
+                    const $this = $(this);
+                    const src = $this.attr('data-source');
+                    if (currentSources.has(src)) {
+                        // Don't allow unchecking the last source
+                        if (currentSources.size > 1) {
+                            currentSources.delete(src);
+                            $this.removeClass('active');
+                        }
+                    } else {
+                        currentSources.add(src);
+                        $this.addClass('active');
+                    }
+                    // Reload the full table with new active sources
+                    loadTable();
+                });
+            container.append($btn);
         }
-    });
+    }
 
     // Profit status filter buttons
     $('#allPublishers').on('click', function () {
@@ -811,7 +800,7 @@ $(document).ready(function () {
     });
 
     // Fetch and parse db.json
-    async function fetchDbJson(dataSource, valueMode) {
+    async function fetchDbJson(dataSource, activeSources) {
         try {
             const response = await fetch(dataSource);
             if (!response.ok) {
@@ -820,7 +809,11 @@ $(document).ready(function () {
             }
             const json = await response.json();
             const journals = json.journals || [];
-            return parseDbJson(journals, valueMode);
+            const frontendConfig = json._frontend_config || null;
+            if (frontendConfig) {
+                buildColumnConfig(frontendConfig);
+            }
+            return parseDbJson(journals, activeSources);
         } catch (error) {
             console.error('Error fetching db.json:', error);
             return {data: []};
@@ -915,7 +908,7 @@ $(document).ready(function () {
             $('#journalTable').parent().append('<p id="loading-indicator">Loading data...</p>');
 
             console.time('fetchDbJson');
-            const parsed = await fetchDbJson(dataSource, currentValueMode);
+            const parsed = await fetchDbJson(dataSource, activeSources);
             console.timeEnd('fetchDbJson');
             const {
                 data: tableData,
@@ -924,10 +917,16 @@ $(document).ready(function () {
                 mandatoryHeaders,
                 apcBins,
                 fieldSources,
+                allSources,
                 hasCommunityData
             } = parsed;
 
-            syncValueModeButtons(hasCommunityData);
+            // Create source toggle buttons
+            const sourcesToToggle = allSources || fieldSources;
+            if (activeSources.size === 0) {
+                activeSources = new Set(sourcesToToggle);
+            }
+            createSourceToggleButtons(sourcesToToggle, activeSources);
 
             if (apcBins) {
                 cachedApcBins = apcBins;
@@ -1253,9 +1252,7 @@ $(document).ready(function () {
     }
 
     // Modal functionality
-    const aboutModal = $('#aboutModal');
     const closeModalButton = $('.close-modal');
-    const modalTriggers = $('.modal-trigger');
 
     function openModal(modal) {
         modal.addClass('show');
@@ -1267,13 +1264,15 @@ $(document).ready(function () {
         $('body').css('overflow', '');
     }
 
-    modalTriggers.on('click', function () {
-        openModal(aboutModal);
-    });
-
-    $('#aboutLink').on('click', function (event) {
-        event.preventDefault();
-        openModal(aboutModal);
+    $(document).on('click', '.modal-trigger', function (e) {
+        e.stopPropagation();
+        const modalId = $(this).attr('data-modal');
+        if (modalId) {
+            const modal = $('#' + modalId);
+            if (modal.length) {
+                openModal(modal);
+            }
+        }
     });
 
     closeModalButton.on('click', function () {

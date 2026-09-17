@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Where to Publish?</title>
+    <title>Where2Publish?</title>
     <link rel="icon" href="favicon.svg" type="image/svg+xml">
     <link rel="alternate icon" href="favicon.ico" type="image/x-icon">
     <link rel="stylesheet" type="text/css" href="vendor/dataTables.dataTables.min.css">
@@ -25,22 +25,11 @@
 <body>
 
 <div class="container">
-    <h1><span class="modal-trigger">Where to Publish?</span></h1>
-    <p id="intro-p" class="modal-trigger">A database of for-profit and non-profit scientific journals in
-        biology.</p>
+    <h1>Where2Publish</h1>
+    <p id="intro-p">Open, transparent information about scientific journals</p>
     <p class="line"></p>
-    <div id="dataSourceFilters" style="margin-bottom: 5px; text-align: center;">
-        <!-- Single dataset loaded from data/db.json -->
-        <button id="allJournals" class="data-source-button active">All Journals</button>
-    </div>
-    <div style="position: relative; margin-bottom: 20px; margin-top: 10px;">
-        <div style="position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); width: 80px; height: 3px; background: linear-gradient(90deg, #3182ce, #63b3ed); border-radius: 3px;"></div>
-    </div>
-
     <div id="valueModeToggle" style="margin-bottom: 10px; text-align: center;">
-        <button id="valueModeAuto" class="data-source-button active">Latest Automatic Values</button>
-        <button id="valueModeCommunity" class="data-source-button">Latest Community-Curated Values</button>
-        <p id="valueModeHint" class="value-mode-hint">Switch between latest automatic values and latest community-curated values.</p>
+        <p id="valueModeHint" class="value-mode-hint">Toggle data sources on/off to filter which sources appear in the table.</p>
     </div>
 
     <div class="filters-row">
@@ -120,40 +109,6 @@
         </tr>
         </tfoot>
     </table>
-    <div style="text-align: right; margin-top: 10px;">
-        <a href="#" id="aboutLink" class="modal-trigger" style="text-decoration: none; font-weight: 900;">About this
-            website</a>
-    </div>
-</div>
-
-<!-- Modal -->
-<div id="aboutModal" class="modal">
-    <div class="modal-content">
-        <span class="close-modal">&times;</span>
-        <h2>About</h2>
-        <p>There is a growing consensus in academia that the current scientific publishing system needs to change. <br>
-            <b>Where to Publish?</b> is a database of Biology journals created to highlight non-profit, open access, and
-            society-based journals that represent a real and more sustainable alternative. This database aims to help
-            researchers choose where to send their work and for whom they are willing to review or act as editors.
-            Change is possible and alternatives exist. <b> Let's make it happen!</b> </p>
-        <p>If you get a review invitation from a for-profit journal, think about using the following text to decline
-            it:</p>
-        <div class="copy-box-container">
-            <div class="copy-box" id="copyBox">
-                <span id="copyContent">
-                    I thank you for your invitation. However, I need to decline it because I have a strict personal policy to refuse reviewing for journals that are for-profit.
-                </span><br>
-                <span class="copy-icon">📋 Click to copy! 📋</span>
-                <div class="copy-tooltip" id="copyTooltip">Copied!</div>
-            </div>
-        </div>
-        Know more about the project, help us or contribute at: <a
-            href="https://github.com/WhereToPublish/WhereToPublish.github.io/wiki"
-            target="_blank">github.com/WhereToPublish</a>
-        <br>
-        Contact us: <a href="mailto:wheretopublish-contact@protonmail.com" style="text-decoration: none;">wheretopublish-contact@protonmail.com</a>
-        <br>
-        <a href="https://doi.org/10.5281/zenodo.18455901"><img src="img/zenodo.18455901.svg" alt="DOI"></a>
     </div>
 </div>
 
@@ -162,8 +117,7 @@
         <span class="close-modal">&times;</span>
         <h2>About Impact Factor</h2>
         <p>
-            If you were looking for Impact Factor (IF) metrics, note that we have decided to not include it on purpose
-            because it is a flawed metric that is often misused to classify researchers and journals.
+            The Impact Factor (IF) is a flawed metric that is often misused to classify researchers and journals.
             <br>
             For more information, please see <a href="https://sfdora.org/dora_indicators_guidance/" target="_blank"
                                                 rel="noopener noreferrer">DORA indicator guidance</a>.

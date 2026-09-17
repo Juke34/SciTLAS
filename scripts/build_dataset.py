@@ -29,13 +29,14 @@ OUTPUT_YAML = Path("data/db.yml")
 ISSN_TYPE_FILE: Path = Path("")
 
 
-def _build_field_map(config: dict) -> tuple[dict[str, list[str]], list[str]]:
-    """Derive FIELDS_BY_SOURCE and MULTI_SOURCE_FIELDS from the column mapping config.
+def _build_field_map(config: dict) -> tuple[dict[str, list[str]], list[str], list[str]]:
+    """Derive FIELDS_BY_SOURCE, MULTI_SOURCE_FIELDS, and KEEP_COLUMNS from the frontend config.
     
-    Uses the top-level `keep_columns` (global) to determine which fields are output
-    columns. All sources share the same keep_columns.
+    Uses the `frontend.columns` list to determine which fields are output columns.
+    All sources share the same set of columns.
     """
-    keep_columns = config.get("keep_columns", [])
+    frontend_columns = config.get("frontend", {}).get("columns", [])
+    keep_columns = [c["field"] for c in frontend_columns]
     sources_cfg: dict[str, dict] = config.get("sources", {})
     fields_by_source: dict[str, list[str]] = {}
 
@@ -43,7 +44,7 @@ def _build_field_map(config: dict) -> tuple[dict[str, list[str]], list[str]]:
         fields_by_source[src_name] = keep_columns
 
     multi_source_fields = sorted(keep_columns)
-    return fields_by_source, multi_source_fields
+    return fields_by_source, multi_source_fields, keep_columns
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -623,10 +624,12 @@ def write_output(
     multi_source_fields: list[str],
     keep_columns: list[str] | None = None,
     limit: int | None = None,
+    frontend_columns: list[dict] | None = None,
 ) -> None:
     """Write the final db.yml output.
 
     If `keep_columns` is provided, only those columns are included in the output.
+    If `frontend_columns` is provided, it is embedded as `_frontend_config` in the output.
     """
     now = dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
     sources_meta = {src: {"date": date} for src, date in source_dates.items()}
@@ -647,6 +650,10 @@ def write_output(
         "sources": sources_meta,
         "journals": journal_list,
     }
+
+    # Embed frontend config for the frontend to consume
+    if frontend_columns:
+        payload["_frontend_config"] = {"columns": frontend_columns}
 
     OUTPUT_YAML.parent.mkdir(parents=True, exist_ok=True)
 
@@ -1123,7 +1130,9 @@ def main() -> int:
     config = load_config(config_path)
     sources_cfg: dict[str, dict] = config.get("sources", {})
     global ISSN_TYPE_FILE
-    issn_type_file_str = config.get("issn_type_file", "config/ISSN_type.csv")
+    # issn_type_file is now read from the scimago source block
+    scimago_cfg = sources_cfg.get("scimago", {})
+    issn_type_file_str = scimago_cfg.get("issn_type_file", "")
     if issn_type_file_str:
         ISSN_TYPE_FILE = Path(issn_type_file_str)
 
@@ -1132,8 +1141,8 @@ def main() -> int:
         print("[sample] Using 5% sample files from tests/fixtures/ …")
         sources_cfg, ISSN_TYPE_FILE = _apply_sample_mode(sources_cfg, ISSN_TYPE_FILE)
 
-    fields_by_source, multi_source_fields = _build_field_map(config)
-    keep_columns = config.get("keep_columns", [])
+    fields_by_source, multi_source_fields, keep_columns = _build_field_map(config)
+    frontend_columns = config.get("frontend", {}).get("columns", [])
 
     # ── Preserve manual overrides from previous run's output ───────
     print("[build] Loading existing manual overrides …")
@@ -1188,12 +1197,15 @@ def main() -> int:
 
     # ── Write output ───────────────────────────────────────────────
     print("[build] Writing output …")
+    frontend_config = config.get("frontend", {})
+    frontend_columns = frontend_config.get("columns", [])
     write_output(
         journals,
         source_dates,
         multi_source_fields,
         keep_columns=keep_columns,
         limit=args.limit,
+        frontend_columns=frontend_columns,
     )
 
     if failures:
