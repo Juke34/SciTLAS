@@ -848,17 +848,46 @@ h1.modal-trigger {
     position: relative;
 }
 
-/* Superscript info icon in column headers */
-.modal-trigger[data-modal] {
-    font-size: 0.65em;
-    vertical-align: super;
+/* Info badge in column headers */
+.info-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background-color: #3182ce;
+    color: white;
+    font-size: 13px;
+    font-weight: 700;
+    font-style: normal;
+    font-family: 'Source Sans Pro', sans-serif;
+    border: none;
+    cursor: pointer;
+    vertical-align: middle;
+    margin-left: 6px;
     line-height: 1;
-    margin-left: 2px;
+    opacity: 1;
+    transition: background-color 0.2s ease, transform 0.15s ease;
+    flex-shrink: 0;
+    padding: 0;
+}
+
+.info-badge:hover,
+.info-badge:focus {
+    background-color: #2b6cb0;
+    transform: scale(1.15);
+    outline: 2px solid #3182ce;
+    outline-offset: 2px;
+}
+
+/* Keep generic modal-trigger behavior for other uses */
+.modal-trigger[data-modal]:not(.info-badge) {
     opacity: 0.7;
     transition: opacity 0.2s ease;
 }
 
-.modal-trigger[data-modal]:hover {
+.modal-trigger[data-modal]:not(.info-badge):hover {
     opacity: 1;
 }
 

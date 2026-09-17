@@ -284,7 +284,7 @@ function renderHeaders(headers) {
         if (colDef) {
             const $icon = $('<span>').attr('tabindex', '0').text(headerText);
             if (index === 11) {
-                const $infoIcon = $('<span>').addClass('modal-trigger').attr('data-modal', 'impactFactorModal').attr('tabindex', '0').text('\u24d7');
+                const $infoIcon = $('<button>').addClass('modal-trigger info-badge').attr('data-modal', 'impactFactorModal').attr('type', 'button').text('i');
                 $icon.append($infoIcon);
             }
             $th.append($icon);
