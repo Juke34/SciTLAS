@@ -235,7 +235,7 @@ function journalToRow(journal, activeSources) {
             row.__apcBin = cachedApcBins.length - 2;
         }
     } else {
-        row.__apcBin = -1;
+        row.__apcBin = -2;
     }
 
     return row;
@@ -431,6 +431,11 @@ $(document).ready(function () {
     // Helper: whether a row passes current APC filter
     function rowPassesApcAndField(row) {
         if (!row) return false;
+        if (currentMinAPC === '0' && currentMaxAPC === '5000') return true;
+        // N/A rows: include only when min slider is at 0
+        if (row.__apcBin === -2) {
+            return currentMinAPC === '0';
+        }
         if (currentMinAPC !== '0' || currentMaxAPC !== '5000') {
             const apcRaw = row[5] ? String(row[5]) : '';
             const apcValue = apcRaw.replace(/[^\d]/g, '');
@@ -595,13 +600,19 @@ $(document).ready(function () {
 
     // APC distribution - optimized to use pre-computed bins
     function calculateAPCDistribution(data) {
-        const distribution = Array(cachedApcBins.length - 1).fill(0);
+        let naCount = 0;
         data.forEach(row => {
-            if (row.__apcBin !== undefined && row.__apcBin >= 0) {
-                distribution[row.__apcBin]++;
+            if (row.__apcBin === -2) {
+                naCount++;
             }
         });
-        return {bins: cachedApcBins, distribution};
+        const distribution = [naCount, ...Array(cachedApcBins.length - 1).fill(0)];
+        data.forEach(row => {
+            if (row.__apcBin !== undefined && row.__apcBin >= 0) {
+                distribution[row.__apcBin + 1]++;
+            }
+        });
+        return {bins: ['N/A', ...cachedApcBins.slice(0, -1)], distribution};
     }
 
     // Histogram render
@@ -618,11 +629,16 @@ $(document).ready(function () {
         lastHistogramSnapshot = {distribution: {bins: [...bins], distribution: [...counts]}, maxCount: resolvedMax};
         for (let i = 0; i < counts.length; i++) {
             const heightPercent = (counts[i] / resolvedMax) * 100;
-            const upperBound = bins[i + 1] !== undefined ? bins[i + 1] : bins[i];
             const bar = $('<div>')
                 .addClass('apc-histogram-bar')
-                .css('height', heightPercent + '%')
-                .attr('title', counts[i] + ' journals with APC between ' + bins[i] + '\u20ac and ' + upperBound + '\u20ac');
+                .css('height', heightPercent + '%');
+            if (i === 0) {
+                bar.addClass('apc-histogram-bar-na');
+                bar.attr('title', counts[i] + ' journals with unknown APC');
+            } else {
+                const upperBound = bins[i + 1] !== undefined ? bins[i + 1] : bins[i];
+                bar.attr('title', counts[i] + ' journals with APC between ' + bins[i] + '\u20ac and ' + upperBound + '\u20ac');
+            }
             if (counts[i] > 0) {
                 bar.append(
                     $('<div>')
@@ -724,11 +740,11 @@ $(document).ready(function () {
         if (currentMinAPC === '0' && currentMaxAPC === '5000') {
             $('#apcValue').text('All APCs');
         } else if (currentMinAPC === '0') {
-            $('#apcValue').text('\u2264 ' + currentMaxAPC + ' \u20ac');
+            $('#apcValue').text('\u2264 ' + currentMaxAPC + ' \u20ac (N/A included)');
         } else if (currentMaxAPC === '5000') {
-            $('#apcValue').text('\u2265 ' + currentMinAPC + ' \u20ac');
+            $('#apcValue').text('\u2265 ' + currentMinAPC + ' \u20ac (N/A excluded)');
         } else {
-            $('#apcValue').text(currentMinAPC + ' \u20ac - ' + currentMaxAPC + ' \u20ac');
+            $('#apcValue').text(currentMinAPC + ' \u20ac - ' + currentMaxAPC + ' \u20ac (N/A excluded)');
         }
     }
 
@@ -890,6 +906,9 @@ $(document).ready(function () {
                     const row = settings.aoData[dataIndex] ? settings.aoData[dataIndex]._aData : null;
                     if (!rowPassesFieldSourceFilter(row)) return false;
                     if (currentMinAPC === '0' && currentMaxAPC === '5000') return true;
+                    if (row && row.__apcBin === -2) {
+                        return currentMinAPC === '0';
+                    }
                     const apcRaw = data && data[5] ? data[5] : '';
                     const apcValue = apcRaw.replace(/[^\d]/g, '');
                     if (apcValue === '') return false;
