@@ -103,6 +103,9 @@ function getAllSourceKeys(journals) {
 // Module-level placeholder for column source filter — will be set inside ready callback.
 let registerColumnSourceFilterControl = function() {};
 
+// CheckList instances for each columnSourceFilter dropdown, keyed by column index.
+let columnSourceFilterCheckLists = {};
+
 /**
  * Convert the db.json journal structure to a flat array row for DataTables.
  * Produces resolved values (for sorting/searching) and all source entries
@@ -139,9 +142,10 @@ function journalToRow(journal, activeSources, perColumnFilters) {
                 const entry = allEntries.find(e => !e.source || activeFieldSources.has(e.source));
                 resolvedValue = entry ? entry.value : '';
             } else {
-                // Other columns: use global activeSources
+                // Other columns: use global activeSources, fall back to first available value
+                // when no active source has data (prevents all rows from disappearing)
                 const entry = allEntries.find(e => !e.source || activeSources.has(e.source));
-                resolvedValue = entry ? entry.value : '';
+                resolvedValue = entry ? entry.value : (allEntries[0] ? allEntries[0].value : '');
             }
         }
         row.push(resolvedValue || '');
@@ -266,6 +270,44 @@ $(document).ready(function () {
     let searchDebounceTimer = null;
     let fixedHeaderResizeHandler = null;
     let allSourcesForToggles = [];
+    let cachedJournals = null;
+
+    // Sync all columnSourceFilter dropdown checkboxes with activeSources.
+    // Must be inside ready callback to close over the local activeSources.
+    function syncColumnSourceFilterCheckboxes() {
+        for (const colKey of Object.keys(columnSourceFilterCheckLists)) {
+            var cl = columnSourceFilterCheckLists[colKey];
+            if (!cl) continue;
+            var btns = cl._s.buttons;
+            for (var i = 0; i < btns.length; i++) {
+                btns[i].active(activeSources.has(btns[i].value()));
+            }
+            cl._updateCount();
+        }
+    }
+
+    // Refresh DataTable data when activeSources changes.
+    // Re-parses cached journals and updates the table in-place (fast, no network/DOM rebuild).
+    function refreshTableData() {
+        if (!dataTable || !cachedJournals) return;
+        console.time('refreshTableData');
+        var tableData = parseDbJson(cachedJournals, activeSources, perColumnSourceFilters).data;
+        dataTable.clear();
+        dataTable.rows.add(tableData);
+        // Clear any active search/filter that may hide newly-visible rows,
+        // then reset paging and force full re-evaluation.
+        dataTable.search('').columns().search('').draw(true);
+        // Also clear fixed filters set by the searchList dropdown (namespace 'dtcc-list')
+        // which are not cleared by normal .search() calls.
+        dataTable.columns().every(function () {
+            var fixed = this.search.fixed('dtcc-list');
+            if (fixed) {
+                this.search.fixed('dtcc-list', '');
+            }
+        });
+        dataTable.draw(true);
+        console.timeEnd('refreshTableData');
+    }
 
     // Initialize per-column source filter control (must be done inside ready to capture local scope)
     registerColumnSourceFilterControl = function() {
@@ -283,6 +325,7 @@ $(document).ready(function () {
             },
             init: function (config) {
                 const dt = this.dt();
+                const colIndex = this.idx();
                 const checkList = new ColumnControl.CheckList(dt, this, {
                     search: config.search,
                     select: config.select
@@ -294,7 +337,7 @@ $(document).ready(function () {
                         }
                         const values = checkList.values();
                         // Get the column index from the host (ColumnControl content object)
-                        const colIndex = checkList._s.host.idx();
+                        var colIndex = checkList._s.host.idx();
 
                         if (colIndex >= 0) {
                             // For FIELD column: determine partial state BEFORE updating activeFieldSources
@@ -323,6 +366,21 @@ $(document).ready(function () {
                         active: activeSources.has(source)
                     };
                 }));
+                // Store reference so global toggle can sync checkboxes
+                columnSourceFilterCheckLists[colIndex] = checkList;
+                // After the DataTable restores its saved state, re-sync the checkboxes
+                // with activeSources. The vendor library's stateLoaded handler may have
+                // restored stale checkbox state from localStorage, overriding the
+                // activeSources-based values set by checkList.add().
+                dt.on('stateLoaded', function () {
+                    for (const source of config.sources) {
+                        var btn = checkList.button(source);
+                        if (btn) {
+                            btn.active(activeSources.has(source));
+                        }
+                    }
+                    checkList._updateCount();
+                });
                 return checkList.element();
             }
         };
@@ -387,7 +445,10 @@ $(document).ready(function () {
                         $this.removeClass('partial-active');
                         partiallyActiveSources.delete(src);
                     }
-                    loadTable();
+                    // Refresh table data so rows are correctly added/removed based on activeSources
+                    refreshTableData();
+                    // Sync header dropdown checkboxes with the new activeSources
+                    syncColumnSourceFilterCheckboxes();
                 });
                 container.append($btn);
             }
@@ -621,8 +682,10 @@ $(document).ready(function () {
                         $this.removeClass('partial-active');
                         partiallyActiveSources.delete(src);
                     }
-                    // Reload the full table with new active sources
-                    loadTable();
+                    // Refresh table data so rows are correctly added/removed based on activeSources
+                    refreshTableData();
+                    // Sync header dropdown checkboxes with the new activeSources
+                    syncColumnSourceFilterCheckboxes();
                 });
             container.append($btn);
         }
@@ -962,6 +1025,7 @@ $(document).ready(function () {
                 console.log('Loaded uncompressed ' + dataSource);
             }
             const journals = json.journals || [];
+            cachedJournals = journals;
             const frontendConfig = json._frontend_config || null;
             if (frontendConfig) {
                 buildColumnConfig(frontendConfig);
