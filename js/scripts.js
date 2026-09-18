@@ -300,13 +300,14 @@ $(document).ready(function () {
                             // For FIELD column: determine partial state BEFORE updating activeFieldSources
                             const oldActiveField = activeFieldSources ? new Set(activeFieldSources) : new Set(config.sources);
                             if (values.length === 0) {
-                                delete perColumnSourceFilters[colIndex];
+                                // Empty Set means "show nothing" (not "use default")
+                                perColumnSourceFilters[colIndex] = new Set();
                             } else {
                                 perColumnSourceFilters[colIndex] = new Set(values);
                             }
                             // FIELD column also syncs activeFieldSources for backwards compat
                             if (colIndex === 1) {
-                                activeFieldSources = values.length ? new Set(values) : new Set(config.sources);
+                                activeFieldSources = values.length ? new Set(values) : new Set();
                             }
                             // Update partial state tracking
                             updatePartialStateOnFilterChange(oldActiveField);
@@ -420,9 +421,13 @@ $(document).ready(function () {
         }
         // Apply per-column filter if one is set for this column
         const columnSources = perColumnFilters && columnIndex !== null && columnIndex !== undefined
-            ? (perColumnFilters[columnIndex] || null)
+            ? (perColumnFilters[columnIndex] !== undefined ? perColumnFilters[columnIndex] : null)
             : null;
-        if (columnSources && columnSources instanceof Set && columnSources.size > 0) {
+        if (columnSources && columnSources instanceof Set) {
+            // Empty Set means "show nothing", non-empty Set means filter to those sources
+            if (columnSources.size === 0) {
+                return [];
+            }
             // Per-column filter: only show column sources that are also globally active
             return sourceData.filter(function (entry) {
                 if (!entry.source) return true;
@@ -450,6 +455,9 @@ $(document).ready(function () {
                 return '';
             }
             const sourceData = getVisibleSourceData(row, meta.col, perColumnFilters);
+            if (sourceData.length === 0) {
+                return '';
+            }
             const sourceKeys = sourceData.map(e => e.source).filter(Boolean);
             if (sourceKeys.length > 0) {
                 const sourcesText = 'Sources: ' + sourceKeys.join(', ');
@@ -1103,7 +1111,25 @@ $(document).ready(function () {
                         caseInsensitive: true,
                         search: currentSearch
                     },
-                    columnControl: true,
+                    columnControl: [
+                        'order',
+                        {
+                            extend: 'dropdown',
+                            icon: 'search',
+                            className: 'searchList',
+                            content: ['searchList']
+                        },
+                        {
+                            extend: 'dropdown',
+                            text: '<i class="fa-solid fa-droplet"></i> Sources',
+                            className: 'columnSourceFilter',
+                            content: [{
+                                extend: 'columnSourceFilter',
+                                sources: allDataSources,
+                                title: 'Filter by source'
+                            }]
+                        }
+                    ],
                     ordering: {
                         indicators: false,
                         handler: false
@@ -1213,66 +1239,6 @@ $(document).ready(function () {
                     autoWidth: true,
                     responsive: true,
                     columnDefs: [
-                        {
-                            targets: [3, 4, 5], columnControl: ['order']
-                        },
-                        {
-                            targets: [6, 8, 12],
-                            columnControl: ['order',
-                                {
-                                    extend: 'dropdown',
-                                    icon: 'search',
-                                    className: 'searchList',
-                                    content: ['searchList']
-                                },
-                                {
-                                    extend: 'dropdown',
-                                    text: '<i class="fa-solid fa-droplet"></i> Sources',
-                                    className: 'columnSourceFilter',
-                                    content: [{
-                                        extend: 'columnSourceFilter',
-                                        sources: allDataSources,
-                                        title: 'Filter by source'
-                                    }]
-                                }
-                            ]
-                        },
-                        {
-                            targets: [1],
-                            columnControl: ['order',
-                                {
-                                    extend: 'dropdown',
-                                    icon: 'search',
-                                    className: 'searchList',
-                                    content: ['searchList']
-                                },
-                                {
-                                    extend: 'dropdown',
-                                    text: '<i class="fa-solid fa-droplet"></i> Sources',
-                                    className: 'columnSourceFilter',
-                                    content: [{
-                                        extend: 'columnSourceFilter',
-                                        sources: fieldSources,
-                                        title: 'Filter by source'
-                                    }]
-                                }
-                            ]
-                        },
-                        {
-                            targets: [2, 7, 9, 10, 11, 13, 14, 15],
-                            columnControl: ['order',
-                                {
-                                    extend: 'dropdown',
-                                    text: '<i class="fa-solid fa-droplet"></i> Sources',
-                                    className: 'columnSourceFilter',
-                                    content: [{
-                                        extend: 'columnSourceFilter',
-                                        sources: allDataSources,
-                                        title: 'Filter by source'
-                                    }]
-                                }
-                            ]
-                        },
                         {targets: [0, 3, 4, 5], className: 'noVis'},
                         {targets: 0, responsivePriority: 1},
                         {targets: 1, responsivePriority: 2},
@@ -1305,10 +1271,24 @@ $(document).ready(function () {
                         lengthMenu: "_MENU_ Journals per page"
                     },
                     rowCallback: function (row, data) {
+                        const $row = $(row);
+                        const journalSourceData = (data.__sourceData || [])[0] || [];
+                        const journalColumnFilter = perColumnSourceFilters && perColumnSourceFilters[0];
+                        const hasVisibleJournalSources = journalSourceData.some(function (entry) {
+                            if (journalColumnFilter) {
+                                if (journalColumnFilter.size === 0) return false;
+                                return journalColumnFilter.has(entry.source) && activeSources.has(entry.source);
+                            }
+                            return activeSources.has(entry.source);
+                        });
+                        if (!hasVisibleJournalSources) {
+                            $row.hide();
+                            return;
+                        }
+
                         const publisherType = data[3];
                         if (!publisherType) return;
 
-                        const $row = $(row);
                         $row[0].className = $row[0].className.replace(/\b(for-profit-row|for-profit-society-run-row|university-press-row|university-press-society-run-row|non-profit-row)\b/g, '').trim();
 
                         if (publisherType === 'For-profit') {

@@ -7,7 +7,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
 
-from libraries import (
+from build_dataset import (
     format_APC,
     format_Scimago_Rank,
     format_issn,
