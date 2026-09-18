@@ -67,6 +67,18 @@ def main():
     size = json_path.stat().st_size
     print(f"Converted {yml_path} -> {json_path} ({size:,} bytes)")
 
+    # Also produce a gzip-compressed version for faster network transfer
+    import gzip
+
+    gz_path = json_path.with_suffix(".json.gz")
+    with json_path.open("rb") as f_in:
+        with gzip.open(gz_path, "wb", compresslevel=9) as f_out:
+            f_out.write(f_in.read())
+
+    gz_size = gz_path.stat().st_size
+    ratio = (1 - gz_size / size) * 100
+    print(f"Compressed {json_path} -> {gz_path} ({gz_size:,} bytes, {ratio:.0f}% reduction)")
+
 
 if __name__ == "__main__":
     main()

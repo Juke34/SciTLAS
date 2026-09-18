@@ -815,15 +815,31 @@ $(document).ready(function () {
         }, 20);
     });
 
-    // Fetch and parse db.json
+    // Fetch and parse db.json (try .gz first, fall back to uncompressed)
     async function fetchDbJson(dataSource, activeSources) {
         try {
-            const response = await fetch(dataSource);
-            if (!response.ok) {
-                console.error(`Failed to fetch ${dataSource}: ${response.statusText}`);
-                return {data: []};
+            // Try the gzip-compressed version first (much faster over the network)
+            const gzUrl = dataSource.replace('.json', '.json.gz');
+            let json;
+            try {
+                const gzResponse = await fetch(gzUrl, {cache: 'no-store'});
+                if (gzResponse.ok) {
+                    // Browser auto-decompresses when Content-Encoding: gzip is set
+                    json = await gzResponse.json();
+                    console.log('Loaded compressed ' + gzUrl);
+                } else {
+                    throw new Error('Not found');
+                }
+            } catch (e) {
+                // Fall back to uncompressed JSON
+                const response = await fetch(dataSource, {cache: 'no-store'});
+                if (!response.ok) {
+                    console.error('Failed to fetch ' + dataSource + ': ' + response.statusText);
+                    return {data: []};
+                }
+                json = await response.json();
+                console.log('Loaded uncompressed ' + dataSource);
             }
-            const json = await response.json();
             const journals = json.journals || [];
             const frontendConfig = json._frontend_config || null;
             if (frontendConfig) {
@@ -1123,7 +1139,6 @@ $(document).ready(function () {
                         {
                             targets: '_all',
                             render: function (data, type, row, meta) {
-                                console.log('render col', meta.col, 'type', type, 'data', String(data).slice(0,50));
                                 return buildCellDisplay(data, type, row, meta);
                             }
                         },

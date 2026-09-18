@@ -30,7 +30,7 @@ build-dataset = "python scripts/build_dataset.py --config config/column_mapping.
 setup = { cmd = "bash -c 'npm install && npm run build && python scripts/download_external_data.py --config config/data_resources.yml && python scripts/build_dataset.py --config config/column_mapping.yml && python scripts/convert_yml_to_json.py'" }
 
 # Local preview server
-serve = "python -m http.server 8000"
+serve = "python server.py"
 
 # Quick start: full setup then serve
 preview = { cmd = "bash -c 'npm install && npm run build && python scripts/download_external_data.py --config config/data_resources.yml && python scripts/build_dataset.py --config config/column_mapping.yml && python scripts/convert_yml_to_json.py && python -m http.server 8000'" }
