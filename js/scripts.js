@@ -1099,9 +1099,24 @@ $(document).ready(function () {
                 console.timeEnd('DataTable cleanup');
             }
 
-            // Register APC search filter
+            // Register source visibility search filter
             if (!apcSearchRegistered) {
-                console.log('Registering APC custom search filter');
+                console.log('Registering source visibility and APC custom search filters');
+                $.fn.dataTable.ext.search.push(function (settings, data, dataIndex) {
+                    if (!settings.nTable || settings.nTable.id !== 'journalTable') return true;
+                    const row = settings.aoData[dataIndex] ? settings.aoData[dataIndex]._aData : null;
+                    if (!row || !row.__sourceData) return true;
+                    const journalSourceData = (row.__sourceData || [])[0] || [];
+                    const journalColumnFilter = perColumnSourceFilters && perColumnSourceFilters[0];
+                    return journalSourceData.some(function (entry) {
+                        if (journalColumnFilter) {
+                            if (journalColumnFilter.size === 0) return false;
+                            return journalColumnFilter.has(entry.source) && activeSources.has(entry.source);
+                        }
+                        return activeSources.has(entry.source);
+                    });
+                });
+                // Register APC search filter
                 $.fn.dataTable.ext.search.push(function (settings, data, dataIndex) {
                     if (!settings.nTable || settings.nTable.id !== 'journalTable') return true;
                     const row = settings.aoData[dataIndex] ? settings.aoData[dataIndex]._aData : null;
@@ -1335,20 +1350,6 @@ $(document).ready(function () {
                     },
                     rowCallback: function (row, data) {
                         const $row = $(row);
-                        const journalSourceData = (data.__sourceData || [])[0] || [];
-                        const journalColumnFilter = perColumnSourceFilters && perColumnSourceFilters[0];
-                        const hasVisibleJournalSources = journalSourceData.some(function (entry) {
-                            if (journalColumnFilter) {
-                                if (journalColumnFilter.size === 0) return false;
-                                return journalColumnFilter.has(entry.source) && activeSources.has(entry.source);
-                            }
-                            return activeSources.has(entry.source);
-                        });
-                        if (!hasVisibleJournalSources) {
-                            $row.hide();
-                            return;
-                        }
-
                         const publisherType = data[3];
                         if (!publisherType) return;
 
