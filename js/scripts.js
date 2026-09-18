@@ -49,6 +49,13 @@ let activeFieldSources = new Set();
 // Active data sources for the source toggle buttons.
 let activeSources = new Set();
 
+// Per-column source filter: { columnIndex: Set of source names }
+// If a column is NOT in this map, it uses global activeSources.
+let perColumnSourceFilters = {};
+
+// Sources that are globally disabled but re-enabled in one or more columns.
+let partiallyActiveSources = new Set();
+
 function formatSourceName(source) {
     return source
         .replace(/[_-]+/g, ' ')
@@ -93,111 +100,15 @@ function getAllSourceKeys(journals) {
 
 // Register a ColumnControl content type so the FIELD source filter matches the
 // look, positioning, and keyboard behavior of the native dropdown controls.
-function registerFieldSourceFilterControl() {
-    const ColumnControl = $.fn.dataTable && $.fn.dataTable.ColumnControl;
-    if (!ColumnControl || ColumnControl.content.fieldSourceFilter) {
-        return;
-    }
-    ColumnControl.content.fieldSourceFilter = {
-        defaults: {
-            className: 'fieldSourceFilter',
-            search: false,
-            select: true,
-            sources: [],
-            title: 'Filter by source'
-        },
-        init: function (config) {
-            const dt = this.dt();
-            const checkList = new ColumnControl.CheckList(dt, this, {
-                search: config.search,
-                select: config.select
-            })
-                .title(config.title)
-                .handler(function (e, btn, buttons, redraw) {
-                    if (btn) {
-                        btn.active(!btn.active());
-                    }
-                    const values = checkList.values();
-                    activeFieldSources = values.length ? new Set(values) : new Set(config.sources);
-                    if (redraw) {
-                        // Cached cell DOM must be invalidated, or unchecked sources stay visible.
-                        dt.rows().invalidate('data').draw(false);
-                    }
-                });
-            checkList.add(config.sources.map(function (source) {
-                return {
-                    label: formatSourceName(source),
-                    value: source,
-                    active: activeFieldSources.has(source)
-                };
-            }));
-            return checkList.element();
-        }
-    };
-}
-registerFieldSourceFilterControl();
-
-/**
- * Get all source values for a multi-source field. Source-level filtering for
- * the FIELD column happens at render/search time, not here.
- */
-function getAllFieldSources(fieldData) {
-    if (Array.isArray(fieldData)) {
-        return [{source: '', value: fieldData.join(', ')}];
-    }
-
-    if (typeof fieldData === 'string') {
-        return [{source: '', value: fieldData}];
-    }
-
-    if (!fieldData || typeof fieldData !== 'object') {
-        return [{source: '', value: ''}];
-    }
-
-    return Object.keys(fieldData)
-        .filter(k => fieldData[k] != null && fieldData[k] !== '')
-        .map(k => ({source: k, value: typeof fieldData[k] === 'string' ? fieldData[k] : String(fieldData[k])}));
-}
-
-/**
- * Resolve a multi-source field value to a single value, respecting active sources.
- * Priority: first active source > first available source.
- */
-function resolveFieldValue(fieldData, activeSources) {
-    if (Array.isArray(fieldData)) {
-        return {value: fieldData.join(', '), date: ''};
-    }
-
-    if (typeof fieldData === 'string') {
-        return {value: fieldData, date: ''};
-    }
-
-    if (!fieldData || typeof fieldData !== 'object') {
-        return {value: '', date: ''};
-    }
-
-    // Try active sources first
-    if (activeSources && activeSources.size > 0) {
-        for (const src of activeSources) {
-            if (src in fieldData && fieldData[src] != null && fieldData[src] !== '') {
-                return {value: typeof fieldData[src] === 'string' ? fieldData[src] : String(fieldData[src]), date: ''};
-            }
-        }
-    }
-
-    // Fallback: first source value
-    const keys = Object.keys(fieldData);
-    if (keys.length === 0) {
-        return {value: '', date: ''};
-    }
-    const firstVal = fieldData[keys[0]];
-    return {value: typeof firstVal === 'string' ? firstVal : String(firstVal), date: ''};
-}
+// Module-level placeholder for column source filter — will be set inside ready callback.
+let registerColumnSourceFilterControl = function() {};
 
 /**
  * Convert the db.json journal structure to a flat array row for DataTables.
+ * Produces resolved values (for sorting/searching) and all source entries
+ * (for rendering — filtered at render time by getVisibleSourceData).
  */
-function journalToRow(journal, activeSources) {
+function journalToRow(journal, activeSources, perColumnFilters) {
     const row = [];
     row.__sourceData = []; // Store all source values for multi-source columns
 
@@ -205,20 +116,35 @@ function journalToRow(journal, activeSources) {
         const jsonField = FIELD_MAP[i];
         const fieldData = journal[jsonField];
 
-        const resolved = resolveFieldValue(fieldData, activeSources);
-        let effectiveValue = resolved.value || '';
+        // Build all source entries (for rendering — filtered later at render time)
+        let allEntries;
+        if (Array.isArray(fieldData)) {
+            allEntries = [{source: '', value: fieldData.join(', ')}];
+        } else if (typeof fieldData === 'string') {
+            allEntries = [{source: '', value: fieldData}];
+        } else if (fieldData && typeof fieldData === 'object') {
+            allEntries = Object.keys(fieldData)
+                .filter(k => fieldData[k] != null && fieldData[k] !== '')
+                .map(k => ({source: k, value: typeof fieldData[k] === 'string' ? fieldData[k] : String(fieldData[k])}));
+        } else {
+            allEntries = [];
+        }
+        row.__sourceData.push(allEntries);
 
-        // Fallback: first available source value if resolved is empty
-        if (!effectiveValue && fieldData && typeof fieldData === 'object') {
-            for (const k of Object.keys(fieldData)) {
-                if (fieldData[k]) { effectiveValue = fieldData[k]; break; }
+        // Resolved value: first source from activeSources (for sorting/searching)
+        let resolvedValue = '';
+        if (allEntries.length > 0) {
+            if (i === 1) {
+                // FIELD column: use activeFieldSources
+                const entry = allEntries.find(e => !e.source || activeFieldSources.has(e.source));
+                resolvedValue = entry ? entry.value : '';
+            } else {
+                // Other columns: use global activeSources
+                const entry = allEntries.find(e => !e.source || activeSources.has(e.source));
+                resolvedValue = entry ? entry.value : '';
             }
         }
-        if (!effectiveValue) effectiveValue = '';
-        row.push(effectiveValue);
-
-        // Store all source data for every column
-        row.__sourceData.push(getAllFieldSources(fieldData));
+        row.push(resolvedValue || '');
     }
 
     // Pre-compute APC bin index for histogram optimization
@@ -244,7 +170,7 @@ function journalToRow(journal, activeSources) {
 /**
  * Parse db.json data into DataTable-ready format.
  */
-function parseDbJson(journals, activeSources) {
+function parseDbJson(journals, activeSources, perColumnFilters) {
     console.time('parseDbJson');
     const data = [];
     const fieldSources = getFieldSourceKeys(journals);
@@ -255,11 +181,25 @@ function parseDbJson(journals, activeSources) {
         activeFieldSources = new Set(fieldSources);
     }
 
+    // If no global sources are set, activate all — so all source values are shown
+    if (!activeSources || activeSources.size === 0) {
+        for (const src of allDataSources) {
+            activeSources.add(src);
+        }
+    }
+
     for (let i = 0; i < journals.length; i++) {
         const journal = journals[i];
         if (!journal || !journal.journal) continue;
-        const row = journalToRow(journal, activeSources);
-        data.push(row);
+        const row = journalToRow(journal, activeSources, perColumnFilters);
+        // Skip rows that are completely empty (all resolved values are empty)
+        const hasData = row.some(function(val, idx) {
+            if (idx === row.__sourceData.length - 1) return false;
+            return val !== '' && val != null;
+        });
+        if (hasData) {
+            data.push(row);
+        }
     }
 
     console.timeEnd('parseDbJson');
@@ -325,6 +265,135 @@ $(document).ready(function () {
     let cachedApcBins = generateApcBins(APC_HISTOGRAM_BINS);
     let searchDebounceTimer = null;
     let fixedHeaderResizeHandler = null;
+    let allSourcesForToggles = [];
+
+    // Initialize per-column source filter control (must be done inside ready to capture local scope)
+    registerColumnSourceFilterControl = function() {
+        const ColumnControl = $.fn.dataTable && $.fn.dataTable.ColumnControl;
+        if (!ColumnControl || !ColumnControl.content || ColumnControl.content.columnSourceFilter) {
+            return;
+        }
+        ColumnControl.content.columnSourceFilter = {
+            defaults: {
+                className: 'columnSourceFilter',
+                search: false,
+                select: true,
+                sources: [],
+                title: 'Filter by source'
+            },
+            init: function (config) {
+                const dt = this.dt();
+                const checkList = new ColumnControl.CheckList(dt, this, {
+                    search: config.search,
+                    select: config.select
+                })
+                    .title(config.title)
+                    .handler(function (e, btn, buttons, redraw) {
+                        if (btn) {
+                            btn.active(!btn.active());
+                        }
+                        const values = checkList.values();
+                        // Get the column index from the host (ColumnControl content object)
+                        const colIndex = checkList._s.host.idx();
+
+                        if (colIndex >= 0) {
+                            // For FIELD column: determine partial state BEFORE updating activeFieldSources
+                            const oldActiveField = activeFieldSources ? new Set(activeFieldSources) : new Set(config.sources);
+                            if (values.length === 0) {
+                                delete perColumnSourceFilters[colIndex];
+                            } else {
+                                perColumnSourceFilters[colIndex] = new Set(values);
+                            }
+                            // FIELD column also syncs activeFieldSources for backwards compat
+                            if (colIndex === 1) {
+                                activeFieldSources = values.length ? new Set(values) : new Set(config.sources);
+                            }
+                            // Update partial state tracking
+                            updatePartialStateOnFilterChange(oldActiveField);
+                            if (redraw) {
+                                dt.rows().invalidate('data').draw(false);
+                            }
+                        }
+                    });
+                checkList.add(config.sources.map(function (source) {
+                    return {
+                        label: formatSourceName(source),
+                        value: source,
+                        active: activeSources.has(source)
+                    };
+                }));
+                return checkList.element();
+            }
+        };
+    };
+    // Register the control now that we're inside the ready callback
+    registerColumnSourceFilterControl();
+
+    function updatePartialStateOnFilterChange(oldActiveFieldForCol1) {
+        partiallyActiveSources.clear();
+        for (const colKey of Object.keys(perColumnSourceFilters)) {
+            const columnSources = perColumnSourceFilters[colKey];
+            if (columnSources instanceof Set) {
+                // A source is "partial" if the per-column filter differs from the baseline
+                // FIELD column (index 1) baseline is activeFieldSources (or oldActiveFieldForCol1 if provided)
+                let baseline;
+                if (colKey === '1' && oldActiveFieldForCol1) {
+                    baseline = oldActiveFieldForCol1;
+                } else if (colKey === '1') {
+                    baseline = activeFieldSources;
+                } else {
+                    baseline = activeSources;
+                }
+                for (const source of allSourcesForToggles) {
+                    const inColumn = columnSources.has(source);
+                    const inBaseline = baseline.has(source);
+                    if (inColumn !== inBaseline) {
+                        partiallyActiveSources.add(source);
+                    }
+                }
+            }
+        }
+        // Re-render toggle buttons to reflect new partial state
+        renderToggleButtonsInline();
+    }
+
+    // Re-render toggle buttons inline without full table reload
+    function renderToggleButtonsInline() {
+        const container = $('#valueModeToggle');
+        const currentSources = activeSources;
+        for (const source of allSourcesForToggles) {
+            const isActive = currentSources.has(source);
+            const isPartial = partiallyActiveSources.has(source);
+            let $btn = container.find('.data-source-button[data-source="' + source + '"]');
+            if ($btn.length === 0) {
+                $btn = $('<button>')
+                    .addClass('data-source-button')
+                    .addClass('source-toggle-button')
+                    .attr('data-source', source)
+                    .text(formatSourceName(source));
+                $btn.on('click', function () {
+                    const $this = $(this);
+                    const src = $this.attr('data-source');
+                    if (currentSources.has(src)) {
+                        if (currentSources.size > 1) {
+                            currentSources.delete(src);
+                            $this.removeClass('active');
+                            updatePartialState(allSourcesForToggles, activeSources);
+                        }
+                    } else {
+                        currentSources.add(src);
+                        $this.addClass('active');
+                        $this.removeClass('partial-active');
+                        partiallyActiveSources.delete(src);
+                    }
+                    loadTable();
+                });
+                container.append($btn);
+            }
+            $btn.toggleClass('active', isActive)
+                .toggleClass('partial-active', isPartial);
+        }
+    }
 
     function escapeHtml(value) {
         return String(value || '')
@@ -335,17 +404,41 @@ $(document).ready(function () {
             .replace(/'/g, '&#39;');
     }
 
-    function getVisibleSourceData(row, columnIndex) {
+    function getVisibleSourceData(row, columnIndex, perColumnFilters) {
         const sourceData = (row.__sourceData || [])[columnIndex] || [];
-        if (columnIndex !== 1) {
-            return sourceData;
+        // FIELD column (index 1) uses perColumnSourceFilters when set, otherwise activeFieldSources
+        if (columnIndex === 1) {
+            const columnSources = perColumnFilters && perColumnFilters[1];
+            if (columnSources && columnSources instanceof Set && columnSources.size > 0) {
+                return sourceData.filter(function (entry) {
+                    return !entry.source || columnSources.has(entry.source);
+                });
+            }
+            return sourceData.filter(function (entry) {
+                return !entry.source || activeFieldSources.has(entry.source);
+            });
         }
-        return sourceData.filter(function (entry) {
-            return activeFieldSources.has(entry.source);
-        });
+        // Apply per-column filter if one is set for this column
+        const columnSources = perColumnFilters && columnIndex !== null && columnIndex !== undefined
+            ? (perColumnFilters[columnIndex] || null)
+            : null;
+        if (columnSources && columnSources instanceof Set && columnSources.size > 0) {
+            // Per-column filter: only show column sources that are also globally active
+            return sourceData.filter(function (entry) {
+                if (!entry.source) return true;
+                return columnSources.has(entry.source) && activeSources.has(entry.source);
+            });
+        }
+        // No per-column filter: filter by global active sources
+        if (activeSources && activeSources.size > 0) {
+            return sourceData.filter(function (entry) {
+                return !entry.source || activeSources.has(entry.source);
+            });
+        }
+        return sourceData;
     }
 
-    function buildCellDisplay(data, type, row, meta, asLink = false, linkValue = '') {
+    function buildCellDisplay(data, type, row, meta, asLink = false, linkValue = '', perColumnFilters) {
         if (type !== 'display') {
             return data;
         }
@@ -356,7 +449,7 @@ $(document).ready(function () {
             if (!displayValue) {
                 return '';
             }
-            const sourceData = getVisibleSourceData(row, meta.col);
+            const sourceData = getVisibleSourceData(row, meta.col, perColumnFilters);
             const sourceKeys = sourceData.map(e => e.source).filter(Boolean);
             if (sourceKeys.length > 0) {
                 const sourcesText = 'Sources: ' + sourceKeys.join(', ');
@@ -366,14 +459,13 @@ $(document).ready(function () {
         }
 
         // Render only source lines selected for FIELD.
-        const sourceData = getVisibleSourceData(row, meta.col);
+        const sourceData = getVisibleSourceData(row, meta.col, perColumnFilters);
         if (sourceData.length === 0) {
             if (meta.col === 1) {
                 return '';
             }
-            return asLink && linkValue
-                ? '<a href="' + escapeHtml(linkValue) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(data) + '</a>'
-                : escapeHtml(data || '');
+            // For non-FIELD columns, when no sources are visible, show empty
+            return '';
         }
 
         // Group entries by value: if multiple sources share the same value, show once with combined source prefix
@@ -455,7 +547,7 @@ $(document).ready(function () {
     function rowPassesFieldSourceFilter(row) {
         if (!row || !activeFieldSources || activeFieldSources.size === 0) return false;
 
-        return getVisibleSourceData(row, 1).some(entry => entry.value !== '');
+        return getVisibleSourceData(row, 1, perColumnSourceFilters).some(entry => entry.value !== '');
     }
 
     function matchesPublisherFilter(row, filterKey) {
@@ -489,19 +581,21 @@ $(document).ready(function () {
     }
 
     // Source toggle buttons — dynamically generated from data sources
-    function createSourceToggleButtons(allSources, currentSources) {
+    function createSourceToggleButtons(allSources, currentSources, dt) {
         const container = $('#valueModeToggle');
         container.empty();
         currentSources = currentSources || new Set(allSources);
 
         for (const source of allSources) {
             const isActive = currentSources.has(source);
+            const isPartial = partiallyActiveSources.has(source);
             const $btn = $('<button>')
                 .addClass('data-source-button')
                 .addClass('source-toggle-button')
                 .attr('data-source', source)
                 .text(formatSourceName(source))
                 .toggleClass('active', isActive)
+                .toggleClass('partial-active', !isActive && isPartial)
                 .on('click', function () {
                     const $this = $(this);
                     const src = $this.attr('data-source');
@@ -510,15 +604,34 @@ $(document).ready(function () {
                         if (currentSources.size > 1) {
                             currentSources.delete(src);
                             $this.removeClass('active');
+                            // Update partial state: remove if no column overrides remain
+                            updatePartialState(allSources, currentSources);
                         }
                     } else {
                         currentSources.add(src);
                         $this.addClass('active');
+                        $this.removeClass('partial-active');
+                        partiallyActiveSources.delete(src);
                     }
                     // Reload the full table with new active sources
                     loadTable();
                 });
             container.append($btn);
+        }
+    }
+
+    // Track which sources have per-column overrides while globally disabled
+    function updatePartialState(allSources, currentSources) {
+        partiallyActiveSources.clear();
+        for (const colKey of Object.keys(perColumnSourceFilters)) {
+            const sources = perColumnSourceFilters[colKey];
+            if (sources instanceof Set) {
+                for (const src of sources) {
+                    if (!currentSources.has(src)) {
+                        partiallyActiveSources.add(src);
+                    }
+                }
+            }
         }
     }
 
@@ -816,7 +929,7 @@ $(document).ready(function () {
     });
 
     // Fetch and parse db.json (try .gz first, fall back to uncompressed)
-    async function fetchDbJson(dataSource, activeSources) {
+    async function fetchDbJson(dataSource, activeSources, perColumnFilters) {
         try {
             // Try the gzip-compressed version first (much faster over the network)
             const gzUrl = dataSource.replace('.json', '.json.gz');
@@ -845,7 +958,7 @@ $(document).ready(function () {
             if (frontendConfig) {
                 buildColumnConfig(frontendConfig);
             }
-            return parseDbJson(journals, activeSources);
+            return parseDbJson(journals, activeSources, perColumnFilters);
         } catch (error) {
             console.error('Error fetching db.json:', error);
             return {data: []};
@@ -942,7 +1055,7 @@ $(document).ready(function () {
             $('#journalTable').parent().append('<p id="loading-indicator">Loading data...</p>');
 
             console.time('fetchDbJson');
-            const parsed = await fetchDbJson(dataSource, activeSources);
+            const parsed = await fetchDbJson(dataSource, activeSources, perColumnSourceFilters);
             console.timeEnd('fetchDbJson');
             const {
                 data: tableData,
@@ -951,16 +1064,18 @@ $(document).ready(function () {
                 mandatoryHeaders,
                 apcBins,
                 fieldSources,
-                allSources,
+                allSources: allDataSources,
                 hasCommunityData
             } = parsed;
 
             // Create source toggle buttons
-            const sourcesToToggle = allSources || fieldSources;
+            const sourcesToToggle = allDataSources || fieldSources;
+            allSourcesForToggles = sourcesToToggle;
             if (activeSources.size === 0) {
                 activeSources = new Set(sourcesToToggle);
             }
-            createSourceToggleButtons(sourcesToToggle, activeSources);
+            updatePartialState(sourcesToToggle, activeSources);
+            createSourceToggleButtons(sourcesToToggle, activeSources, dataTable);
 
             if (apcBins) {
                 cachedApcBins = apcBins;
@@ -988,7 +1103,7 @@ $(document).ready(function () {
                         caseInsensitive: true,
                         search: currentSearch
                     },
-                    columnControl: ['order', 'searchDropdown'],
+                    columnControl: true,
                     ordering: {
                         indicators: false,
                         handler: false
@@ -1103,12 +1218,24 @@ $(document).ready(function () {
                         },
                         {
                             targets: [6, 8, 12],
-                            columnControl: ['order', {
-                                extend: 'dropdown',
-                                icon: 'search',
-                                className: 'searchList',
-                                content: ['searchList']
-                            }]
+                            columnControl: ['order',
+                                {
+                                    extend: 'dropdown',
+                                    icon: 'search',
+                                    className: 'searchList',
+                                    content: ['searchList']
+                                },
+                                {
+                                    extend: 'dropdown',
+                                    text: '<i class="fa-solid fa-droplet"></i> Sources',
+                                    className: 'columnSourceFilter',
+                                    content: [{
+                                        extend: 'columnSourceFilter',
+                                        sources: allDataSources,
+                                        title: 'Filter by source'
+                                    }]
+                                }
+                            ]
                         },
                         {
                             targets: [1],
@@ -1122,11 +1249,26 @@ $(document).ready(function () {
                                 {
                                     extend: 'dropdown',
                                     text: '<i class="fa-solid fa-droplet"></i> Sources',
-                                    className: 'fieldSourceFilter',
+                                    className: 'columnSourceFilter',
                                     content: [{
-                                        extend: 'fieldSourceFilter',
+                                        extend: 'columnSourceFilter',
                                         sources: fieldSources,
-                                        title: 'Filter FIELD by source'
+                                        title: 'Filter by source'
+                                    }]
+                                }
+                            ]
+                        },
+                        {
+                            targets: [2, 7, 9, 10, 11, 13, 14, 15],
+                            columnControl: ['order',
+                                {
+                                    extend: 'dropdown',
+                                    text: '<i class="fa-solid fa-droplet"></i> Sources',
+                                    className: 'columnSourceFilter',
+                                    content: [{
+                                        extend: 'columnSourceFilter',
+                                        sources: allDataSources,
+                                        title: 'Filter by source'
                                     }]
                                 }
                             ]
@@ -1139,7 +1281,7 @@ $(document).ready(function () {
                         {
                             targets: '_all',
                             render: function (data, type, row, meta) {
-                                return buildCellDisplay(data, type, row, meta);
+                                return buildCellDisplay(data, type, row, meta, false, '', perColumnSourceFilters);
                             }
                         },
                         {},
@@ -1147,9 +1289,9 @@ $(document).ready(function () {
                             targets: 9,
                             render: function (data, type, row, meta) {
                                 if ((type === 'display') && row && row[9]) {
-                                    return buildCellDisplay(row[9], type, row, meta, true, row[9]);
+                                    return buildCellDisplay(row[9], type, row, meta, true, row[9], perColumnSourceFilters);
                                 }
-                                return buildCellDisplay(data, type, row, meta);
+                                return buildCellDisplay(data, type, row, meta, false, '', perColumnSourceFilters);
                             }
                         },
                         ...(toHide.length ? [{targets: toHide, visible: false}] : [])
@@ -1274,7 +1416,7 @@ $(document).ready(function () {
             }
         } catch (error) {
             console.error('Error loading or processing data:', error);
-            $('#journalTable').parent().append('<p style="color:red;">Could not load data. Please ensure data/db.json exists and check the browser console for errors.</p>');
+            $('#journalTable').parent().append('<p style="color:red;">Could not load data. Please ensure data/db.json exists and check the browser console for errors. ' + error.message + '</p>');
         } finally {
             console.timeEnd('loadTable');
             console.log('%c=== Performance Summary ===', 'color: #4CAF50; font-weight: bold; font-size: 14px');

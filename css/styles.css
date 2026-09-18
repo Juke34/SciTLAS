@@ -421,6 +421,25 @@ table.dataTable tr.university-press-row:hover {
     transform: translateY(0);
 }
 
+.data-source-button.partial-active,
+.data-source-button.partial-active:hover {
+    background-color: #ed8936 !important;
+    color: #ffffff !important;
+    border-color: #dd6b20 !important;
+    box-shadow: 0 2px 8px rgba(237, 137, 54, 0.25);
+    transform: translateY(0);
+}
+
+.data-source-button.partial-active::after {
+    content: '';
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background-color: rgba(255, 255, 255, 0.8);
+    margin-left: 4px;
+}
+
 .data-source-button.disabled,
 .data-source-button:disabled {
     opacity: 0.55;
