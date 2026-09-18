@@ -5,7 +5,7 @@
 
 # Frontend column configuration — controls table display, column visibility, and tooltips.
 # This section is the single source of truth for all frontend column settings.
-# It replaces the old `keep_columns` list and is embedded into db.json as `_frontend_config`.
+# It is embedded into db.json as `_frontend_config`.
 #
 # Each column entry has:
 #   - field: internal name used as the JSON key in db.json (e.g. "journal", "apc_euros")
@@ -73,7 +73,7 @@ frontend:
       tooltip: "SCImago Journal Rank (SJR): >1.0 = above average citation potential"
       mandatory: false
       default_visible: false
-    - field: h_index
+    - field: h index
       display: "H Index"
       tooltip: "Journal H-index: h papers from that journal were cited at least h times"
       mandatory: false
