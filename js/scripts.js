@@ -1061,6 +1061,7 @@ $(document).ready(function () {
 
             // Show loading indicator
             $('#journalTable').parent().append('<p id="loading-indicator">Loading data...</p>');
+            $('#journalTable').hide();
 
             console.time('fetchDbJson');
             const parsed = await fetchDbJson(dataSource, activeSources, perColumnSourceFilters);
@@ -1088,8 +1089,6 @@ $(document).ready(function () {
             if (apcBins) {
                 cachedApcBins = apcBins;
             }
-
-            $('#loading-indicator').remove();
 
             if (tableData && tableData.length > 0) {
                 console.time('DataTable initialization');
@@ -1389,14 +1388,20 @@ $(document).ready(function () {
 
                         table.columns.adjust().responsive.recalc();
                         console.timeEnd('initComplete callback');
+                        $('#loading-indicator').remove();
+                        $('#journalTable').show();
                     }
                 });
             } else if (tableData) {
                 $('#journalTable').parent().append('<p>No data found in JSON after parsing.</p>');
+                $('#loading-indicator').remove();
+                $('#journalTable').show();
             }
         } catch (error) {
             console.error('Error loading or processing data:', error);
             $('#journalTable').parent().append('<p style="color:red;">Could not load data. Please ensure data/db.json exists and check the browser console for errors. ' + error.message + '</p>');
+            $('#loading-indicator').remove();
+            $('#journalTable').show();
         } finally {
             console.timeEnd('loadTable');
             console.log('%c=== Performance Summary ===', 'color: #4CAF50; font-weight: bold; font-size: 14px');
