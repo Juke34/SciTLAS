@@ -68,9 +68,9 @@ frontend:
       tooltip: "Link to the journal's official website"
       mandatory: false
       default_visible: false
-    - field: scimago_rank
-      display: "Scimago Rank"
-      tooltip: "SCImago Journal Rank (SJR): >1.0 = above average citation potential"
+    - field: scimago rank
+      display: "SJR"
+      tooltip: "Scimago Journal Rank (SJR): >1.0 = above average citation potential"
       mandatory: false
       default_visible: false
     - field: h index
