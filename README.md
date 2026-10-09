@@ -115,6 +115,33 @@ refreshed from the latest raw data, while every `manual` entry is **preserved un
 
 To remove a manual override, simply delete the `manual` line and re-run the script.
 
+### Populating Manual Values in Bulk (`scripts/populate_manual.py`)
+
+To fill many journals at once from a CSV/TSV file, use the generic
+`populate_manual.py` script. It stores values as `manual` overrides (so they
+survive rebuilds) and never replaces an existing value:
+
+```bash
+python3 scripts/populate_manual.py --file <csv|tsv> [--key journal] [--fields f1,f2] [--dry-run]
+```
+
+- `--file` — input CSV/TSV (`.gz` supported). The key column (default `journal`)
+  is used for matching only and is **never** written to the db.
+- `--fields` — columns to populate (default: all columns except the key).
+- `--key` — matching column (default `journal`; use `publisher` to match on publisher).
+- `--dry-run` — show the changes and all warnings without writing anything.
+
+Rules: missing values are populated; existing values are kept (a warning is
+printed if the file value differs); keys matching no journal produce a warning.
+The script is idempotent and regenerates `data/db.json` after writing.
+
+Example — populate `publisher_type` from the publisher classification file:
+
+```bash
+pixi run populate-publisher-type
+# = python3 scripts/populate_manual.py --file data/data_raw/publisher_type/publisher_type.csv --key publisher --fields publisher_type
+```
+
 ### Column Mapping (`config/column_mapping.yml`)
 
 Each external source is described by a block with:
@@ -153,6 +180,7 @@ are not written to the output.
 | `scripts/download_external_data.py` | Downloads external sources following the `URL` and `output` keys specified into `config/data_resources.yml`. Download failures are non-blocking: the script logs the error and continues with the next source. |
 | `scripts/build_dataset.py` | Loads the dataset from `file`key specified in `config/column_mapping.yml` and fill up the database following mapping information defined into `config/column_mapping.yml`. This script preserves manual entries from the existing `db.yml`, and writes a new version of `data/db.yml` + `data/db.json`. |
 | `scripts/Scimago_ISSN_type.py` | Classifies Scimago ISSNs as print/electronic/linking via the [ISSN Portal API](https://portal.issn.org/); results cached in `config/ISSN_type.csv`. Run with `--limit N` for incremental processing (~50k ISSNs total, first run is slow). |
+| `scripts/populate_manual.py` | Populates `data/db.yml` with `manual` values from any CSV/TSV file (generic bulk editor, see above). |
 
 ### External Data Sources
 
@@ -164,6 +192,7 @@ are not written to the output.
 | [Dataverse](https://doi.org/10.7910/DVN/CR1MMV) | `data/data_raw/apc_dataverse/` | Open dataset of annual APCs (last 5 years averaged) |
 | PCI Friendly | `data/data_raw/pci_friendly/` | Journals recognised by Peer Community In |
 | [Daphnee](https://dafnee.isem-evolution.fr/) | `data/data_raw/daphnee/` | The DAFNEE database offers a list of non-profit, learned society, museum or university-associated journals relevant to ecology and evolutionary biology. |
+| [WhereToPublish](https://github.com/WhereToPublish/WhereToPublish.github.io) | `data/data_raw/publisher_type/` | Publisher classification (For-profit / Predatory For-profit / University Press / Non-profit) as a static CSV (`publisher,publisher_type,country`), applied as manual values via `pixi run populate-publisher-type`. |
 
 To update the snapshot date of a source after downloading it, edit the `date` field
 in the corresponding block in `config/column_mapping.yml`.
@@ -197,6 +226,7 @@ pixi install                           # Install Python + Node.js dependencies
 pixi run build                         # Copy vendor assets
 pixi run download-data                 # Download external data sources
 pixi run build-dataset                 # Build the master dataset
+pixi run populate-publisher-type       # Populate publisher_type as manual values
 
 # Start the local preview server
 pixi run serve
@@ -234,6 +264,8 @@ of its corresponding raw source file:
 | `apc_dataverse_sample.csv` | APC Dataverse raw data | ~1,830 |
 | `daphnee_sample.csv` | Daphnee raw data | ~699 |
 | `ISSN_type_sample.csv` | ISSN type lookup | ~53,914 |
+| `publisher_type_sample.csv` | Publisher classification (for `populate_manual.py` tests) | 6 |
+| `mini_db.yml` | Minimal db for `populate_manual.py` tests | 6 journals |
 
 The full dataset is available under `data/data_raw/` for reference.
 
