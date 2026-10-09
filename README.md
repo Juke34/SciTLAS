@@ -1,3 +1,5 @@
+[![CC BY 4.0][cc-by-shield]][cc-by]
+
 # Where to Publish?
 
 An interactive database of for-profit and non-profit scientific journals in biology.
@@ -234,3 +236,10 @@ of its corresponding raw source file:
 | `ISSN_type_sample.csv` | ISSN type lookup | ~53,914 |
 
 The full dataset is available under `data/data_raw/` for reference.
+
+## Acknowledgements
+
+Based on the work made at https://github.com/WhereToPublish/WhereToPublish.github.io
+
+[cc-by]: https://creativecommons.org/licenses/by/4.0/
+[cc-by-shield]: https://img.shields.io/badge/License-CC%20BY-blue.svg
