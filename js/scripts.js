@@ -128,7 +128,14 @@ function journalToRow(journal, activeSources, perColumnFilters) {
         } else if (fieldData && typeof fieldData === 'object') {
             allEntries = Object.keys(fieldData)
                 .filter(k => fieldData[k] != null && fieldData[k] !== '')
-                .map(k => ({source: k, value: typeof fieldData[k] === 'string' ? fieldData[k] : String(fieldData[k])}));
+                .map(k => {
+                    const v = fieldData[k];
+                    // Manual override: {value: ..., date: ...} — unwrap the value, keep the date
+                    if (v && typeof v === 'object' && 'value' in v && 'date' in v) {
+                        return {source: k, value: String(v.value), date: v.date};
+                    }
+                    return {source: k, value: typeof v === 'string' ? v : String(v)};
+                });
         } else {
             allEntries = [];
         }
@@ -539,13 +546,18 @@ $(document).ready(function () {
 
         // Group entries by value: if multiple sources share the same value, show once with combined source prefix
         const valueToSources = {};
+        const valueToDates = {};
         for (const entry of sourceData) {
             const val = entry.value || '';
             if (!(val in valueToSources)) {
                 valueToSources[val] = [];
+                valueToDates[val] = null;
             }
             if (entry.source) {
                 valueToSources[val].push(entry.source);
+            }
+            if (entry.date) {
+                valueToDates[val] = entry.date;
             }
         }
 
@@ -553,7 +565,7 @@ $(document).ready(function () {
         const entriesByGroup = [];
         for (const val of Object.keys(valueToSources)) {
             const sources = valueToSources[val];
-            entriesByGroup.push({ value: val, sources: sources });
+            entriesByGroup.push({ value: val, sources: sources, date: valueToDates[val] });
         }
 
         for (let g = 0; g < entriesByGroup.length; g++) {
@@ -570,7 +582,11 @@ $(document).ready(function () {
             const linkHtml = group.sources.some(s => s) && asLink && linkValue
                 ? '<a href="' + escapeHtml(linkValue) + '" target="_blank" rel="noopener noreferrer">' + safeVal + '</a>'
                 : safeVal;
-            html += sourcePrefix + linkHtml;
+            // Manual entries carry a date: show it as a tooltip on hover
+            const valueHtml = group.date
+                ? '<span title="Recorded on ' + escapeHtml(group.date) + '">' + linkHtml + '</span>'
+                : linkHtml;
+            html += sourcePrefix + valueHtml;
             if (g < entriesByGroup.length - 1) {
                 html += '<br>';
             }
