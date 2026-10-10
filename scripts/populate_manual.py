@@ -13,14 +13,21 @@ Values are stored as manual overrides:
 
 so they are preserved across `build_dataset.py` runs.
 
+Lines starting with '#' in the input file are treated as comments and skipped.
+
 Rules:
 - Field absent in the database  -> populated as manual.
 - Field present with same value -> no-op.
 - Field present with different value -> NOT replaced, a warning is printed.
+  With --force, a `manual` entry is added next to the existing value instead.
+  With --overwrite, the `manual` entry is (re)written, replacing any existing
+  manual value; source values are always preserved.
 - Key matching no journal -> warning (listed at the end).
 - Key matching several journals -> all are populated, an ambiguity warning is printed.
 
 The script is idempotent: running it twice produces the same database.
+Only the YAML database is written; regenerate the JSON with
+`scripts/convert_yml_to_json.py` when needed.
 
 Usage:
     python3 scripts/populate_manual.py --file data/data_raw/publisher_type/publisher_type.csv \
@@ -33,7 +40,7 @@ import csv
 import datetime as dt
 import gzip
 import importlib
-import json
+import io
 import sys
 from pathlib import Path
 from typing import Any
@@ -69,27 +76,28 @@ def detect_separator(path: Path, first_line: str) -> str:
     return ","
 
 
-def load_input_file(path: Path, separator: str | None) -> list[dict[str, str]]:
-    """Load a CSV/TSV file (optionally .gz) into a list of row dicts."""
+def load_input_file(path: Path) -> list[dict[str, str]]:
+    """Load a CSV/TSV file (optionally .gz) into a list of row dicts.
+
+    The separator is detected from the file extension (.tsv -> tab, .csv -> comma).
+    Lines starting with '#' are treated as comments and skipped.
+    """
     if not path.exists():
         raise FileNotFoundError(f"Input file not found: {path}")
 
     if path.name.endswith(".gz"):
-        f = gzip.open(path, "rt", encoding="utf-8", newline="")
+        with gzip.open(path, "rt", encoding="utf-8", newline="") as f:
+            text = f.read()
     else:
-        f = path.open("r", encoding="utf-8", newline="")
+        text = path.read_text(encoding="utf-8")
 
-    with f:
-        first_line = f.readline()
-        if not first_line:
-            raise ValueError(f"Input file is empty: {path}")
-        if separator is None:
-            separator = detect_separator(path, first_line)
-        f.seek(0)
-        reader = csv.DictReader(f, delimiter=separator)
-        rows = [dict(row) for row in reader]
+    lines = [ln for ln in text.splitlines() if not ln.lstrip().startswith("#")]
+    if not lines:
+        raise ValueError(f"Input file is empty: {path}")
+    separator = detect_separator(path, lines[0])
 
-    return rows
+    reader = csv.DictReader(io.StringIO("\n".join(lines)), delimiter=separator)
+    return [dict(row) for row in reader]
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -110,6 +118,9 @@ def resolve_value(val: Any) -> Any:
         # Manual entry: {value: ..., date: ...}
         if "value" in val and "date" in val:
             return resolve_value(val.get("value"))
+        # Multi-source with manual override: manual takes priority
+        if "manual" in val:
+            return resolve_value(val["manual"])
         for v in val.values():
             if v is not None and str(v).strip() not in ("", "nan", "none"):
                 return resolve_value(v)
@@ -143,6 +154,8 @@ def populate(
     fields: list[str],
     date: str,
     dry_run: bool,
+    force: bool = False,
+    overwrite: bool = False,
 ) -> int:
     yaml = get_yaml()
     with db_path.open("r", encoding="utf-8") as f:
@@ -164,6 +177,8 @@ def populate(
     n_populated = 0
     n_same = 0
     n_conflicts = 0
+    n_forced = 0
+    n_overwritten = 0
     not_found: list[str] = []
     ambiguous: dict[str, int] = {}
 
@@ -198,6 +213,38 @@ def populate(
                     print(f"[populate] {jname}: {field} = {raw_val}")
                 elif normalize_value(existing) == normalize_value(raw_val):
                     n_same += 1
+                elif overwrite:
+                    # Conflict resolved by (re)writing the `manual` entry only;
+                    # source values (e.g. daphnee: non-profit) are preserved.
+                    cur = entry.get(field)
+                    if not dry_run:
+                        if isinstance(cur, dict):
+                            cur["manual"] = {"value": raw_val, "date": date}
+                        else:
+                            entry[field] = {"base": cur, "manual": {"value": raw_val, "date": date}}
+                    n_overwritten += 1
+                    jname = resolve_value(entry.get("journal"))
+                    print(f"[populate] OVERWRITTEN: {jname}: {field} manual = {raw_val} (was '{existing}')")
+                elif force:
+                    # Conflict resolved as a manual override: add a `manual`
+                    # entry next to the existing source value(s).
+                    cur = entry.get(field)
+                    if isinstance(cur, dict) and "manual" in cur:
+                        n_conflicts += 1
+                        jname = resolve_value(entry.get("journal"))
+                        print(
+                            f"[populate] WARNING: {jname}: {field} already has a manual "
+                            f"value '{resolve_value(cur['manual'])}' — keeping it"
+                        )
+                    else:
+                        if not dry_run:
+                            if isinstance(cur, dict):
+                                cur["manual"] = {"value": raw_val, "date": date}
+                            else:
+                                entry[field] = {"base": cur, "manual": {"value": raw_val, "date": date}}
+                        n_forced += 1
+                        jname = resolve_value(entry.get("journal"))
+                        print(f"[populate] FORCED: {jname}: {field} manual = {raw_val} (was '{existing}')")
                 else:
                     n_conflicts += 1
                     jname = resolve_value(entry.get("journal"))
@@ -218,6 +265,7 @@ def populate(
 
     print(
         f"[populate] Summary: {n_populated} populated, {n_same} already present (same value), "
+        f"{n_forced} forced, {n_overwritten} overwritten, "
         f"{n_conflicts} conflict(s) (db value kept), {len(set(not_found))} key(s) not found"
     )
 
@@ -225,21 +273,13 @@ def populate(
         print("[populate] Dry run: no changes written.")
         return 0
 
-    if n_populated == 0:
+    if n_populated == 0 and n_forced == 0 and n_overwritten == 0:
         print("[populate] Nothing to write.")
         return 0
 
     with db_path.open("w", encoding="utf-8") as f:
         yaml.dump(db, f, allow_unicode=True, sort_keys=False, default_flow_style=False)
     print(f"[populate] Written: {db_path}")
-
-    # Regenerate db.json (and db.json.gz)
-    json_path = db_path.with_suffix(".json")
-    with db_path.open("r", encoding="utf-8") as f:
-        data = yaml.safe_load(f)
-    with json_path.open("w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
-    print(f"[populate] Regenerated: {json_path}")
 
     return 0
 
@@ -261,10 +301,6 @@ def main() -> int:
         help="Comma-separated list of columns to populate. Default: all columns except the key."
     )
     parser.add_argument(
-        "--separator", default=None, choices=[",", "\t"],
-        help="CSV separator (default: auto-detect from the file extension, .tsv -> tab, .csv -> comma)"
-    )
-    parser.add_argument(
         "--db", default="data/db.yml",
         help="Path to the database YAML file (default: data/db.yml)"
     )
@@ -276,6 +312,16 @@ def main() -> int:
         "--dry-run", action="store_true",
         help="Show what would change (and all warnings) without writing anything"
     )
+    parser.add_argument(
+        "--force", action="store_true",
+        help="On conflict, add a 'manual' entry next to the existing value instead of "
+             "keeping the db value (e.g. publisher_type: {daphnee: non-profit, manual: {value: for-profit, ...}})"
+    )
+    parser.add_argument(
+        "--overwrite", action="store_true",
+        help="On conflict, (re)write the 'manual' entry, replacing any existing manual "
+             "value; source values are preserved (takes precedence over --force)"
+    )
     args = parser.parse_args()
 
     db_path = Path(args.db)
@@ -286,7 +332,7 @@ def main() -> int:
     date = args.date or dt.date.today().isoformat()
 
     try:
-        rows = load_input_file(Path(args.file), args.separator)
+        rows = load_input_file(Path(args.file))
     except (FileNotFoundError, ValueError) as exc:
         print(f"ERROR: {exc}")
         return 1
@@ -321,7 +367,7 @@ def main() -> int:
     if args.dry_run:
         print("[populate] DRY RUN — no changes will be written")
 
-    return populate(db_path, rows, args.key, fields, date, args.dry_run)
+    return populate(db_path, rows, args.key, fields, date, args.dry_run, args.force, args.overwrite)
 
 
 if __name__ == "__main__":

@@ -235,3 +235,4 @@ sources:
     encoding: "utf-8"
     columns:
       "APC €uros":            apc_euros
+      "Publisher type":       publisher_type

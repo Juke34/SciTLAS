@@ -122,18 +122,38 @@ To fill many journals at once from a CSV/TSV file, use the generic
 survive rebuilds) and never replaces an existing value:
 
 ```bash
-python3 scripts/populate_manual.py --file <csv|tsv> [--key journal] [--fields f1,f2] [--dry-run]
+python3 scripts/populate_manual.py --file <csv|tsv> [--key journal] [--fields f1,f2] [--force] [--overwrite] [--dry-run]
 ```
 
-- `--file` — input CSV/TSV (`.gz` supported). The key column (default `journal`)
-  is used for matching only and is **never** written to the db.
+- `--file` — input CSV/TSV (`.gz` supported; separator auto-detected from the
+  extension). The key column (default `journal`) is used for matching only and
+  is **never** written to the db. Lines starting with `#` are comments.
 - `--fields` — columns to populate (default: all columns except the key).
 - `--key` — matching column (default `journal`; use `publisher` to match on publisher).
 - `--dry-run` — show the changes and all warnings without writing anything.
+- `--force` — on conflict, add a `manual` entry next to the existing value
+  instead of keeping the db value:
+
+  ```yaml
+  publisher_type:
+    daphnee: non-profit
+    manual: {value: for-profit, date: "2026-10-10"}
+  ```
+- `--overwrite` — on conflict, (re)write the `manual` entry, replacing any
+  existing manual value; source values are preserved (takes precedence over
+  `--force`):
+
+  ```yaml
+  publisher_type:
+    daphnee: non-profit
+    manual: {value: for-profit, date: "2026-10-10"}
+  ```
 
 Rules: missing values are populated; existing values are kept (a warning is
-printed if the file value differs); keys matching no journal produce a warning.
-The script is idempotent and regenerates `data/db.json` after writing.
+printed if the file value differs, unless `--force` or `--overwrite`); keys
+matching no journal produce a warning.
+The script is idempotent and only writes `data/db.yml`; regenerate the JSON
+with `python3 scripts/convert_yml_to_json.py data/db.yml --gz` when needed.
 
 Example — populate `publisher_type` from the publisher classification file:
 

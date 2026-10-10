@@ -24,7 +24,7 @@ build = "npm run build"
 download-data = "python scripts/download_external_data.py --config config/data_resources.yml"
 
 # Build the master dataset
-build-dataset = "python scripts/build_dataset.py --config config/column_mapping.yml && python scripts/convert_yml_to_json.py"
+build-dataset = "python scripts/build_dataset.py --config config/column_mapping.yml && python scripts/populate_manual.py --file  data/data_raw/country_formatting.tsv --key publisher --fields publisher_type --db data/db.yml && python scripts/convert_yml_to_json.py --gz"
 
 # Full setup: install deps, build vendor, download data, build dataset
 setup = { cmd = "bash -c 'npm install && npm run build && python scripts/download_external_data.py --config config/data_resources.yml && python scripts/build_dataset.py --config config/column_mapping.yml && python scripts/convert_yml_to_json.py'" }
