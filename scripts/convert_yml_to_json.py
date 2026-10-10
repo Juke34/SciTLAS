@@ -18,9 +18,12 @@ Positional arguments:
   INPUT_YAML        Path to the input YAML file
                     (default: data/db.yml -> data/db.json)
 
+Options:
+  --gz              Also write a gzip-compressed <name>.json.gz
+
 Example:
-  pixi run scripts/convert_yml_to_json.py data/mydata.yml 
-  -> data/mydata.json
+  pixi run scripts/convert_yml_to_json.py data/mydata.yml --gz
+  -> data/mydata.json + data/mydata.json.gz
 
 Rule: the JSON filename is always the same as the YAML filename, only the
 extension changes.
@@ -35,6 +38,11 @@ extension changes.
         nargs="?",
         default=Path("data/db.yml"),
         help="Path to the input YAML file (default: data/db.yml)",
+    )
+    parser.add_argument(
+        "--gz",
+        action="store_true",
+        help="Also produce a gzip-compressed version (<name>.json.gz)",
     )
     return parser.parse_args()
 
@@ -67,17 +75,18 @@ def main():
     size = json_path.stat().st_size
     print(f"Converted {yml_path} -> {json_path} ({size:,} bytes)")
 
-    # Also produce a gzip-compressed version for faster network transfer
-    import gzip
+    if args.gz:
+        # Also produce a gzip-compressed version for faster network transfer
+        import gzip
 
-    gz_path = json_path.with_suffix(".json.gz")
-    with json_path.open("rb") as f_in:
-        with gzip.open(gz_path, "wb", compresslevel=9) as f_out:
-            f_out.write(f_in.read())
+        gz_path = json_path.with_suffix(".json.gz")
+        with json_path.open("rb") as f_in:
+            with gzip.open(gz_path, "wb", compresslevel=9) as f_out:
+                f_out.write(f_in.read())
 
-    gz_size = gz_path.stat().st_size
-    ratio = (1 - gz_size / size) * 100
-    print(f"Compressed {json_path} -> {gz_path} ({gz_size:,} bytes, {ratio:.0f}% reduction)")
+        gz_size = gz_path.stat().st_size
+        ratio = (1 - gz_size / size) * 100
+        print(f"Compressed {json_path} -> {gz_path} ({gz_size:,} bytes, {ratio:.0f}% reduction)")
 
 
 if __name__ == "__main__":
