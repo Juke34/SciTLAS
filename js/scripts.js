@@ -1274,7 +1274,7 @@ $(document).ready(function () {
                                 // journalToRow also normalizes publisher_type to canonical
                                 // labels (normalizePublisherType), so the vendor's
                                 // case-sensitive exact-match filter works across sources.
-                                {extend: 'searchList', orthogonal: 'filter'}
+                                {extend: 'searchList', orthogonal: 'filter', title: 'Filter by value'}
                             ]
                         }
                     ],
@@ -1348,6 +1348,53 @@ $(document).ready(function () {
                                     }
                                 }
                             ]
+                        },
+                        {
+                            text: '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: -2px;"><line x1="4" x2="20" y1="12" y2="12"></line><line x1="4" x2="20" y1="6" y2="6"></line><line x1="4" x2="20" y1="18" y2="18"></line></svg> <i class="fas fa-rotate-left"></i> Reset source filters',
+                            title: 'Re-enable every source in the global toggle and in each column source filter',
+                            action: function (e, dt) {
+                                // Clear per-column source overrides
+                                perColumnSourceFilters = {};
+                                activeFieldSources = new Set();
+                                // Re-enable all sources globally
+                                activeSources = new Set(allDataSources);
+                                updatePartialState(allDataSources, activeSources);
+                                createSourceToggleButtons(allDataSources, activeSources, dt);
+                                syncColumnSourceFilterCheckboxes();
+                                refreshTableData();
+                                if (dt.state && typeof dt.state.save === 'function') {
+                                    dt.state.save();
+                                }
+                            }
+                        },
+                        {
+                            text: '<i class="fas fa-magnifying-glass"></i> <i class="fas fa-rotate-left"></i> Reset value filters',
+                            title: 'Clear the global search, every column value filter, the APC range and the publisher/business-model buttons',
+                            action: function (e, dt) {
+                                dt.search('').draw();
+                                dt.columns().every(function () {
+                                    this.search('');
+                                    this.columnControl.searchClear();
+                                });
+                                // Reset APC range slider
+                                currentMinAPC = '0';
+                                currentMaxAPC = '5000';
+                                $('#apcSliderMin').val(0);
+                                $('#apcSliderMax').val(5000);
+                                updateApcLabel();
+                                updateRangeSliderBackground();
+                                // Reset publisher type + business model buttons
+                                currentPublisherTypeFilter = 'all';
+                                currentBusinessModelFilter = 'all';
+                                $('.profit-status-button').removeClass('active');
+                                $('#allPublishers').addClass('active');
+                                $('.business-model-button').removeClass('active');
+                                $('#allBusinessModels').addClass('active');
+                                dt.draw();
+                                if (dt.state && typeof dt.state.save === 'function') {
+                                    dt.state.save();
+                                }
+                            }
                         }
                     ],
                     stateSaveParams: function (settings, data) {
