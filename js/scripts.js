@@ -106,6 +106,22 @@ let registerColumnSourceFilterControl = function() {};
 // CheckList instances for each columnSourceFilter dropdown, keyed by column index.
 let columnSourceFilterCheckLists = {};
 
+// Canonical publisher_type labels — sources use inconsistent casing
+// ("for-profit" vs "For-profit", "university press" vs "University Press").
+// Normalizing to one canonical form per value makes the ColumnControl
+// searchList filter (case-sensitive exact match) work across all sources.
+const PUBLISHER_TYPE_CANONICAL = {
+    'for-profit': 'For-profit',
+    'non-profit': 'Non-profit',
+    'predatory for-profit': 'Predatory For-profit',
+    'university press': 'University Press'
+};
+
+function normalizePublisherType(value) {
+    if (!value) return value;
+    return PUBLISHER_TYPE_CANONICAL[String(value).toLowerCase()] || value;
+}
+
 /**
  * Convert the db.json journal structure to a flat array row for DataTables.
  * Produces resolved values (for sorting/searching) and all source entries
@@ -138,6 +154,11 @@ function journalToRow(journal, activeSources, perColumnFilters) {
                 });
         } else {
             allEntries = [];
+        }
+
+        // Standardize publisher_type casing across sources (display + filter)
+        if (jsonField === 'publisher_type') {
+            allEntries = allEntries.map(e => ({...e, value: normalizePublisherType(e.value)}));
         }
         row.__sourceData.push(allEntries);
 
@@ -301,17 +322,8 @@ $(document).ready(function () {
         var tableData = parseDbJson(cachedJournals, activeSources, perColumnSourceFilters).data;
         dataTable.clear();
         dataTable.rows.add(tableData);
-        // Clear any active search/filter that may hide newly-visible rows,
-        // then reset paging and force full re-evaluation.
-        dataTable.search('').columns().search('').draw(true);
-        // Also clear fixed filters set by the searchList dropdown (namespace 'dtcc-list')
-        // which are not cleared by normal .search() calls.
-        dataTable.columns().every(function () {
-            var fixed = this.search.fixed('dtcc-list');
-            if (fixed) {
-                this.search.fixed('dtcc-list', '');
-            }
-        });
+        // Keep active search filters (global search + searchList fixed filters)
+        // and re-evaluate them against the refreshed data.
         dataTable.draw(true);
         console.timeEnd('refreshTableData');
     }
@@ -644,6 +656,10 @@ $(document).ready(function () {
                 return publisherType.indexOf('Non-profit') === 0;
             case 'University Press':
                 return publisherType.indexOf('University Press') === 0;
+            case 'Predatory For-profit':
+                return publisherType.indexOf('Predatory For-profit') === 0;
+            case 'Unknown':
+                return publisherType.trim() === '';
             default:
                 return true;
         }
@@ -755,6 +771,23 @@ $(document).ready(function () {
             dataTable.column(3).search(currentPublisherTypeFilter, false, false, false).page(0).draw('page');
         }
     });
+    $('#predatoryForProfitPublishers').on('click', function () {
+        $('.profit-status-button').removeClass('active');
+        $(this).addClass('active');
+        if (dataTable) {
+            currentPublisherTypeFilter = 'Predatory For-profit';
+            dataTable.column(3).search(currentPublisherTypeFilter, false, false, false).page(0).draw('page');
+        }
+    });
+    $('#unknownPublishers').on('click', function () {
+        $('.profit-status-button').removeClass('active');
+        $(this).addClass('active');
+        if (dataTable) {
+            currentPublisherTypeFilter = 'Unknown';
+            // Match rows whose resolved publisher_type is empty
+            dataTable.column(3).search('^(\\s*)$', true, false, false).page(0).draw('page');
+        }
+    });
 
     // Business model filter buttons
     $('#allBusinessModels').on('click', function () {
@@ -863,7 +896,9 @@ $(document).ready(function () {
         tableApi.column(4).search('');
         const allRows = tableApi.rows({search: 'applied'}).data().toArray();
 
-        if (currentPublisherTypeFilter !== 'all') {
+        if (currentPublisherTypeFilter === 'Unknown') {
+            tableApi.column(3).search('^(\\s*)$', true, false, false);
+        } else if (currentPublisherTypeFilter !== 'all') {
             tableApi.column(3).search(currentPublisherTypeFilter, false, false, false);
         }
         if (currentBusinessModelFilter !== 'all') {
@@ -873,7 +908,7 @@ $(document).ready(function () {
         let publisherConsidered = 0;
         let businessConsidered = 0;
 
-        const publisherTypeCounts = {'For-profit': 0, 'Non-profit': 0, 'University Press': 0};
+        const publisherTypeCounts = {'For-profit': 0, 'Non-profit': 0, 'University Press': 0, 'Predatory For-profit': 0, 'Unknown': 0};
         const businessModelCounts = {'OA diamond': 0, 'OA': 0, 'Hybrid': 0, 'Subscription': 0};
 
         allRows.forEach((row) => {
@@ -890,6 +925,8 @@ $(document).ready(function () {
                 if (publisherType === 'Non-profit') publisherTypeCounts['Non-profit']++;
                 else if (publisherType.indexOf('For-profit') === 0) publisherTypeCounts['For-profit']++;
                 else if (publisherType.indexOf('University Press') === 0) publisherTypeCounts['University Press']++;
+                else if (publisherType.indexOf('Predatory For-profit') === 0) publisherTypeCounts['Predatory For-profit']++;
+                else if (publisherType.trim() === '') publisherTypeCounts['Unknown']++;
             }
 
             if (matchesPub) {
@@ -905,6 +942,8 @@ $(document).ready(function () {
         $('#forProfitPublishers').text('For-profit (' + (publisherTypeCounts['For-profit'] || 0) + ')');
         $('#nonProfitPublishers').text('Non-profit (' + (publisherTypeCounts['Non-profit'] || 0) + ')');
         $('#universityPressPublishers').text('University Press (' + (publisherTypeCounts['University Press'] || 0) + ')');
+        $('#predatoryForProfitPublishers').text('Predatory For-profit (' + (publisherTypeCounts['Predatory For-profit'] || 0) + ')');
+        $('#unknownPublishers').text('Unknown (' + (publisherTypeCounts['Unknown'] || 0) + ')');
 
         $('#allBusinessModels').text('All Business Models (' + businessConsidered + ')');
 
@@ -1209,12 +1248,6 @@ $(document).ready(function () {
                         'order',
                         {
                             extend: 'dropdown',
-                            icon: 'search',
-                            className: 'searchList',
-                            content: ['searchList']
-                        },
-                        {
-                            extend: 'dropdown',
                             text: '<i class="fa-solid fa-droplet"></i> Sources',
                             className: 'columnSourceFilter',
                             content: [{
@@ -1222,6 +1255,21 @@ $(document).ready(function () {
                                 sources: allDataSources,
                                 title: 'Filter by source'
                             }]
+                        },
+                        {
+                            extend: 'dropdown',
+                            icon: 'search',
+                            className: 'searchList',
+                            content: [
+                                // Options auto-derive from the column's filter values.
+                                // orthogonal: 'filter' makes the label use the clean
+                                // resolved value (no source prefix) for every column,
+                                // instead of the display HTML that includes "Source:".
+                                // journalToRow also normalizes publisher_type to canonical
+                                // labels (normalizePublisherType), so the vendor's
+                                // case-sensitive exact-match filter works across sources.
+                                {extend: 'searchList', orthogonal: 'filter'}
+                            ]
                         }
                     ],
                     ordering: {
@@ -1397,6 +1445,23 @@ $(document).ready(function () {
                         var table = this.api();
                         refreshHistogramFromTable(table);
                         refreshCountsFromTable(table);
+                        // Highlight the search icon of columns that have an
+                        // active searchList filter (fixed 'dtcc-list' search).
+                        table.columns().every(function (index) {
+                            var th = this.header();
+                            var searchBtn = th.querySelector('button.dtcc-button_searchList');
+                            if (searchBtn) {
+                                searchBtn.classList.toggle('dtcc-filter-active', !!this.search.fixed('dtcc-list'));
+                            }
+                            // Highlight the Sources (droplet) icon when the
+                            // column's source filter excludes at least one source.
+                            var sourceBtn = th.querySelector('button.dtcc-button_columnSourceFilter');
+                            if (sourceBtn) {
+                                var colSources = perColumnSourceFilters[index];
+                                var hasSourceFilter = !!(colSources && colSources.size < allDataSources.length);
+                                sourceBtn.classList.toggle('dtcc-filter-active', hasSourceFilter);
+                            }
+                        });
                     },
                     initComplete: function () {
                         console.timeEnd('DataTable initialization');
@@ -1420,6 +1485,12 @@ $(document).ready(function () {
                         } else if (pubSearch.indexOf('University Press') === 0) {
                             $('#universityPressPublishers').addClass('active');
                             currentPublisherTypeFilter = 'University Press';
+                        } else if (pubSearch.indexOf('Predatory For-profit') === 0) {
+                            $('#predatoryForProfitPublishers').addClass('active');
+                            currentPublisherTypeFilter = 'Predatory For-profit';
+                        } else if (pubSearch.indexOf('^(') === 0) {
+                            $('#unknownPublishers').addClass('active');
+                            currentPublisherTypeFilter = 'Unknown';
                         } else {
                             $('#allPublishers').addClass('active');
                             currentPublisherTypeFilter = 'all';

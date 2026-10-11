@@ -1081,6 +1081,25 @@ p.modal-trigger:after {
 /* Custom styling for searchList ColControl dropdowns */
 /* The dropdown wrapping searchList now has class dtcc-button_searchList */
 
+/* Highlight the search / Sources icons when a filter is active on the column.
+   The icons live in a .dtcc-button-icon span with its own white !important
+   color rule, so the span must be targeted directly. */
+button.dtcc-button_searchList.dtcc-filter-active,
+button.dtcc-button_searchList.dtcc-filter-active .dtcc-button-icon,
+button.dtcc-button_columnSourceFilter.dtcc-filter-active .dtcc-button-icon {
+    color: #f59e0b !important;
+    opacity: 1 !important;
+}
+
+/* Amber pill background behind the icon so the active state is clearly visible.
+   The Sources button's text span is hidden (icon-only), so it can share the
+   same pill look as the search button. */
+button.dtcc-button_searchList.dtcc-filter-active,
+button.dtcc-button_columnSourceFilter.dtcc-filter-active {
+    background-color: rgba(245, 158, 11, 0.25) !important;
+    border-radius: 6px;
+}
+
 /* Style searchList dropdown items to match colvis dropdown */
 /* Active/selected items: white text on blue background */
 div.dtcc-dropdown div.dtcc-list button.dtcc-button.dtcc-button_active {
