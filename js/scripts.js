@@ -330,7 +330,7 @@ $(document).ready(function () {
 
     // Initialize per-column source filter control (must be done inside ready to capture local scope)
     registerColumnSourceFilterControl = function() {
-        const ColumnControl = $.fn.dataTable && $.fn.dataTable.ColumnControl;
+        const ColumnControl = ($.fn.dataTableExt && $.fn.dataTableExt.ColumnControl) || ($.fn.dataTable && $.fn.dataTable.ColumnControl);
         if (!ColumnControl || !ColumnControl.content || ColumnControl.content.columnSourceFilter) {
             return;
         }
@@ -1104,12 +1104,14 @@ $(document).ready(function () {
         }
     } catch(e) { /* ignore */ }
 
+    let loadTableInProgress = false;
     async function loadTable(dataSource = DATA_SOURCE) {
+        if (loadTableInProgress) return;
+        loadTableInProgress = true;
         console.time('loadTable');
         try {
             let currentSearch = '';
             if (dataTable) {
-                console.time('DataTable cleanup');
                 currentSearch = dataTable.search();
 
                 if ($('.dtcc-dropdown').length > 0) {
@@ -1151,13 +1153,11 @@ $(document).ready(function () {
 
                 dataTable.destroy(false);
                 $('#journalTable tbody').empty();
-                console.timeEnd('DataTable cleanup');
             }
 
             // Register source visibility search filter
             if (!apcSearchRegistered) {
-                console.log('Registering source visibility and APC custom search filters');
-                $.fn.dataTable.ext.search.push(function (settings, data, dataIndex) {
+                $.fn.dataTableExt.search.push(function (settings, data, dataIndex) {
                     if (!settings.nTable || settings.nTable.id !== 'journalTable') return true;
                     const row = settings.aoData[dataIndex] ? settings.aoData[dataIndex]._aData : null;
                     if (!row || !row.__sourceData) return true;
@@ -1172,7 +1172,7 @@ $(document).ready(function () {
                     });
                 });
                 // Register APC search filter
-                $.fn.dataTable.ext.search.push(function (settings, data, dataIndex) {
+                $.fn.dataTableExt.search.push(function (settings, data, dataIndex) {
                     if (!settings.nTable || settings.nTable.id !== 'journalTable') return true;
                     const row = settings.aoData[dataIndex] ? settings.aoData[dataIndex]._aData : null;
                     if (currentMinAPC === '0' && currentMaxAPC === '5000') return true;
@@ -1217,21 +1217,27 @@ $(document).ready(function () {
             if (activeSources.size === 0) {
                 activeSources = new Set(sourcesToToggle);
             }
+            console.time('updatePartialState');
             updatePartialState(sourcesToToggle, activeSources);
+            console.timeEnd('updatePartialState');
+            console.time('createSourceToggleButtons');
             createSourceToggleButtons(sourcesToToggle, activeSources, dataTable);
+            console.timeEnd('createSourceToggleButtons');
 
             if (apcBins) {
                 cachedApcBins = apcBins;
             }
 
             if (tableData && tableData.length > 0) {
-                console.time('DataTable initialization');
                 // Render table headers (must be done before DataTable creation)
+                console.time('renderHeaders');
                 renderHeaders(allHeadersText);
+                console.timeEnd('renderHeaders');
                 const desiredVisible = allHeadersText.map(h => mandatoryHeaders.has(h) || defaultVisibleHeaders.has(h));
                 const toHide = desiredVisible.map((v, i) => (v ? null : i)).filter(i => i !== null);
                 let firstDrawCompleted = false;
 
+                console.time('DataTable initialization');
                 dataTable = $('#journalTable').DataTable({
                     data: tableData,
                     scrollX: false,
@@ -1381,6 +1387,12 @@ $(document).ready(function () {
                     autoWidth: true,
                     responsive: true,
                     columnDefs: [
+                        // Force plain string type: the journal column contains
+                        // HTML spans, which makes DataTables auto-detect the
+                        // 'html-utf8' type and sort via localeCompare on the
+                        // display render (~7s for 46k rows). Plain string
+                        // sorting on the raw data is much faster.
+                        {targets: '_all', type: 'string'},
                         {targets: [0, 3, 4, 5], className: 'noVis'},
                         {targets: 0, responsivePriority: 1},
                         {targets: 1, responsivePriority: 2},
@@ -1389,6 +1401,12 @@ $(document).ready(function () {
                         {
                             targets: '_all',
                             render: function (data, type, row, meta) {
+                                // Only build display HTML for the 'display' type.
+                                // Returning raw data for sort/type/filter keeps
+                                // DataTables' type detection and sorting fast
+                                // (sorting HTML strings via localeCompare was
+                                // taking ~7s for 46k rows).
+                                if (type !== 'display') return data;
                                 return buildCellDisplay(data, type, row, meta, false, '', perColumnSourceFilters);
                             }
                         },
@@ -1396,7 +1414,8 @@ $(document).ready(function () {
                         {
                             targets: 9,
                             render: function (data, type, row, meta) {
-                                if ((type === 'display') && row && row[9]) {
+                                if (type !== 'display') return data;
+                                if (row && row[9]) {
                                     return buildCellDisplay(row[9], type, row, meta, true, row[9], perColumnSourceFilters);
                                 }
                                 return buildCellDisplay(data, type, row, meta, false, '', perColumnSourceFilters);
@@ -1433,16 +1452,19 @@ $(document).ready(function () {
                     },
                     preDrawCallback: function () {
                         if (!firstDrawCompleted) {
+                            console.time('preDraw invalidate');
                             var table = this.api();
                             table.columns().every(function (index) {
                                 this.settings()[0].aoColumns[index].bSearchable = this.visible();
                             });
                             table.rows().invalidate();
                             firstDrawCompleted = true;
+                            console.timeEnd('preDraw invalidate');
                         }
                     },
                     drawCallback: function () {
                         var table = this.api();
+                        console.time('drawCallback');
                         refreshHistogramFromTable(table);
                         refreshCountsFromTable(table);
                         // Highlight the search icon of columns that have an
@@ -1462,6 +1484,7 @@ $(document).ready(function () {
                                 sourceBtn.classList.toggle('dtcc-filter-active', hasSourceFilter);
                             }
                         });
+                        console.timeEnd('drawCallback');
                     },
                     initComplete: function () {
                         console.timeEnd('DataTable initialization');
@@ -1540,10 +1563,14 @@ $(document).ready(function () {
 
                         table.columns.adjust().responsive.recalc();
                         console.timeEnd('initComplete callback');
+                        console.time('afterInitComplete insideInit');
+                        console.time('postInit show');
                         $('#loading-indicator').remove();
                         $('#journalTable').show();
+                        console.timeEnd('postInit show');
                     }
                 });
+                console.timeEnd('afterInitComplete insideInit');
             } else if (tableData) {
                 $('#journalTable').parent().append('<p>No data found in JSON after parsing.</p>');
                 $('#loading-indicator').remove();
@@ -1555,6 +1582,7 @@ $(document).ready(function () {
             $('#loading-indicator').remove();
             $('#journalTable').show();
         } finally {
+            loadTableInProgress = false;
             console.timeEnd('loadTable');
             console.log('%c=== Performance Summary ===', 'color: #4CAF50; font-weight: bold; font-size: 14px');
             console.log('Dataset:', currentDatasetLabel);
