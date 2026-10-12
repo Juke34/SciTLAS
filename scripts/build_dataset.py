@@ -332,13 +332,13 @@ def load_scimago(src_cfg: dict) -> pl.DataFrame | None:
     if "scimago rank" in df.columns:
         df = format_Scimago_Rank(df, "scimago rank")
 
-    # Derive business_model from OA flags
+    # Derive business_model from OA flags (values are "Yes"/"No" in raw data)
     if "open access" in df.columns and "open access diamond" in df.columns:
         df = df.with_columns(
-            pl.when(pl.col("open access diamond") == "yes")
-            .then(pl.lit("OA diamond"))
-            .when(pl.col("open access") == "yes")
-            .then(pl.lit("OA"))
+            pl.when(pl.col("open access diamond").cast(pl.Utf8).str.to_lowercase() == "yes")
+            .then(pl.lit("Diamond OA"))
+            .when(pl.col("open access").cast(pl.Utf8).str.to_lowercase() == "yes")
+            .then(pl.lit("Gold OA"))
             .otherwise(pl.lit(None))
             .alias("business model")
         ).drop(["open access", "open access diamond"])
@@ -405,7 +405,7 @@ def load_apc_dataverse(src_cfg: dict) -> pl.DataFrame | None:
     if "oa_status" in df.columns:
         df = df.with_columns(
             pl.col("oa_status").map_elements(
-                lambda v: "OA" if v == "Gold" else ("Hybrid" if v == "Hybrid" else None),
+                lambda v: "Gold OA" if v == "Gold" else ("Hybrid" if v == "Hybrid" else None),
                 return_dtype=pl.Utf8,
             ).alias("business model")
         ).drop("oa_status")
@@ -1187,6 +1187,10 @@ def main() -> int:
         if df is None or df.height == 0:
             print(f"[build]   No data for {src_name}")
             continue
+
+        # Loaders emit "business model" (space); canonical field is business_model
+        if "business model" in df.columns:
+            df = df.rename({"business model": "business_model"})
 
         print(f"[build]   {df.height} rows")
         fields_to_enrich = fields_by_source.get(src_name, [])

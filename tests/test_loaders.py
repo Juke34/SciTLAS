@@ -122,8 +122,11 @@ def config():
                     "business model": {
                         "target": "business model",
                         "value_replacements": {
-                            "diamond_oa": "OA diamond",
+                            "diamond_oa": "Diamond OA",
                             "subscribe_to_open": "S2O",
+                            "subscription": "Subscription",
+                            "oa": "Gold OA",
+                            "hybrid": "Hybrid",
                         },
                     },
                     "apc €uros": {"target": "apc_euros"},
@@ -261,6 +264,15 @@ class TestScimago:
             if v is not None:
                 assert isinstance(v, (int, type(None)))
 
+    def test_business_model_from_oa_flags(self, config):
+        mod = _import_build()
+        df = mod.load_scimago(config["sources"]["scimago"])
+        assert "business model" in df.columns
+        values = df["business model"].drop_nulls().to_list()
+        assert len(values) > 0, "scimago should derive business model from OA flags"
+        for v in values:
+            assert v in ("Gold OA", "Diamond OA")
+
 
 # ---------------------------------------------------------------------------
 # Tests -- PCI Friendly
@@ -331,7 +343,7 @@ class TestDaphnee:
         df = mod.load_daphnee(config["sources"]["daphnee"])
         for v in df["business model"].to_list():
             if v is not None:
-                assert v in ("OA diamond", "S2O", "Hybrid", "OA", "subscription", "hybrid", None)
+                assert v in ("Diamond OA", "S2O", "Hybrid", "Gold OA", "Subscription", None)
 
     def test_pci_partner_normalization(self, config):
         mod = _import_build()

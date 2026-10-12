@@ -668,14 +668,18 @@ $(document).ready(function () {
     function matchesBusinessModelFilter(row, filterKey) {
         const businessModel = row && row[4] ? String(row[4]) : '';
         switch (filterKey) {
-            case 'OA diamond':
-                return businessModel === 'OA diamond';
-            case 'OA':
-                return businessModel.indexOf('OA') === 0;
+            case 'Diamond OA':
+                return businessModel === 'Diamond OA';
+            case 'Gold OA':
+                return businessModel === 'Gold OA';
             case 'Hybrid':
                 return businessModel === 'Hybrid';
             case 'Subscription':
                 return businessModel === 'Subscription';
+            case 'S2O':
+                return businessModel === 'S2O';
+            case 'Unknown':
+                return businessModel.trim() === '';
             default:
                 return true;
         }
@@ -790,45 +794,66 @@ $(document).ready(function () {
     });
 
     // Business model filter buttons
+    // Maps a business model filter key to the DataTables column search pattern
+    function businessModelSearchPattern(filterKey) {
+        switch (filterKey) {
+            case 'Gold OA':
+                return '^Gold OA$';
+            case 'Diamond OA':
+                return '^Diamond OA$';
+            case 'Hybrid':
+                return '^Hybrid$';
+            case 'Subscription':
+                return '^Subscription$';
+            case 'S2O':
+                return '^S2O$';
+            case 'Unknown':
+                // Match rows whose resolved business_model is empty
+                return '^(\\s*)$';
+            default:
+                return '';
+        }
+    }
+    function applyBusinessModelFilter(filterKey) {
+        currentBusinessModelFilter = filterKey;
+        if (dataTable) {
+            dataTable.column(4).search(businessModelSearchPattern(filterKey), true, false, true).page(0).draw('page');
+        }
+    }
     $('#allBusinessModels').on('click', function () {
         $('.business-model-button').removeClass('active');
         $(this).addClass('active');
-        if (dataTable) {
-            currentBusinessModelFilter = 'all';
-            dataTable.column(4).search('').page(0).draw('page');
-        }
+        applyBusinessModelFilter('all');
+    });
+    $('#goldOABusinessModel').on('click', function () {
+        $('.business-model-button').removeClass('active');
+        $(this).addClass('active');
+        applyBusinessModelFilter('Gold OA');
     });
     $('#diamondOABusinessModel').on('click', function () {
         $('.business-model-button').removeClass('active');
         $(this).addClass('active');
-        if (dataTable) {
-            currentBusinessModelFilter = 'OA diamond';
-            dataTable.column(4).search(currentBusinessModelFilter, false, false).page(0).draw('page');
-        }
-    });
-    $('#oaBusinessModel').on('click', function () {
-        $('.business-model-button').removeClass('active');
-        $(this).addClass('active');
-        if (dataTable) {
-            currentBusinessModelFilter = 'OA';
-            dataTable.column(4).search(currentBusinessModelFilter, false, false).page(0).draw('page');
-        }
+        applyBusinessModelFilter('Diamond OA');
     });
     $('#hybridBusinessModel').on('click', function () {
         $('.business-model-button').removeClass('active');
         $(this).addClass('active');
-        if (dataTable) {
-            currentBusinessModelFilter = 'Hybrid';
-            dataTable.column(4).search(currentBusinessModelFilter, false, false).page(0).draw('page');
-        }
+        applyBusinessModelFilter('Hybrid');
     });
     $('#subscriptionBusinessModel').on('click', function () {
         $('.business-model-button').removeClass('active');
         $(this).addClass('active');
-        if (dataTable) {
-            currentBusinessModelFilter = 'Subscription';
-            dataTable.column(4).search(currentBusinessModelFilter, false, false).page(0).draw('page');
-        }
+        applyBusinessModelFilter('Subscription');
+    });
+    $('#s2oBusinessModel').on('click', function () {
+        $('.business-model-button').removeClass('active');
+        $(this).addClass('active');
+        applyBusinessModelFilter('S2O');
+    });
+    $('#unknownBusinessModel').on('click', function () {
+        $('.business-model-button').removeClass('active');
+        $(this).addClass('active');
+        applyBusinessModelFilter('Unknown');
     });
 
     // APC distribution - optimized to use pre-computed bins
@@ -902,14 +927,14 @@ $(document).ready(function () {
             tableApi.column(3).search(currentPublisherTypeFilter, false, false, false);
         }
         if (currentBusinessModelFilter !== 'all') {
-            tableApi.column(4).search(currentBusinessModelFilter, false, false);
+            tableApi.column(4).search(businessModelSearchPattern(currentBusinessModelFilter), true, false, true);
         }
 
         let publisherConsidered = 0;
         let businessConsidered = 0;
 
         const publisherTypeCounts = {'For-profit': 0, 'Non-profit': 0, 'University Press': 0, 'Predatory For-profit': 0, 'Unknown': 0};
-        const businessModelCounts = {'OA diamond': 0, 'OA': 0, 'Hybrid': 0, 'Subscription': 0};
+        const businessModelCounts = {'Gold OA': 0, 'Diamond OA': 0, 'Hybrid': 0, 'Subscription': 0, 'S2O': 0, 'Unknown': 0};
 
         allRows.forEach((row) => {
             if (!rowPassesApcAndField(row)) return;
@@ -931,10 +956,12 @@ $(document).ready(function () {
 
             if (matchesPub) {
                 businessConsidered++;
-                if (businessModel === 'OA diamond') businessModelCounts['OA diamond']++;
-                if (businessModel.indexOf('OA') === 0) businessModelCounts['OA']++;
+                if (businessModel === 'Gold OA') businessModelCounts['Gold OA']++;
+                else if (businessModel === 'Diamond OA') businessModelCounts['Diamond OA']++;
                 else if (businessModel === 'Hybrid') businessModelCounts['Hybrid']++;
                 else if (businessModel === 'Subscription') businessModelCounts['Subscription']++;
+                else if (businessModel === 'S2O') businessModelCounts['S2O']++;
+                else if (businessModel.trim() === '') businessModelCounts['Unknown']++;
             }
         });
 
@@ -948,10 +975,12 @@ $(document).ready(function () {
         $('#allBusinessModels').text('All Business Models (' + businessConsidered + ')');
 
         const modelButtons = [
-            {id: '#diamondOABusinessModel', label: 'OA diamond', key: 'OA diamond'},
-            {id: '#oaBusinessModel', label: 'OA', key: 'OA'},
+            {id: '#goldOABusinessModel', label: 'Gold OA', key: 'Gold OA'},
+            {id: '#diamondOABusinessModel', label: 'Diamond OA', key: 'Diamond OA'},
             {id: '#hybridBusinessModel', label: 'Hybrid', key: 'Hybrid'},
-            {id: '#subscriptionBusinessModel', label: 'Subscription', key: 'Subscription'}
+            {id: '#subscriptionBusinessModel', label: 'Subscription', key: 'Subscription'},
+            {id: '#s2oBusinessModel', label: 'S2O', key: 'S2O'},
+            {id: '#unknownBusinessModel', label: 'Unknown', key: 'Unknown'}
         ];
 
         modelButtons.forEach(function (btn) {
@@ -1568,21 +1597,26 @@ $(document).ready(function () {
 
                         $('.business-model-button').removeClass('active');
                         const bmSearch = table.column(4).search();
-                        if (!bmSearch) {
-                            $('#allBusinessModels').addClass('active');
-                            currentBusinessModelFilter = 'all';
-                        } else if (bmSearch === 'OA diamond') {
-                            $('#diamondOABusinessModel').addClass('active');
-                            currentBusinessModelFilter = 'OA diamond';
-                        } else if (bmSearch === 'OA') {
-                            $('#oaBusinessModel').addClass('active');
-                            currentBusinessModelFilter = 'OA';
-                        } else if (bmSearch === 'Hybrid') {
-                            $('#hybridBusinessModel').addClass('active');
-                            currentBusinessModelFilter = 'Hybrid';
-                        } else if (bmSearch === 'Subscription') {
-                            $('#subscriptionBusinessModel').addClass('active');
-                            currentBusinessModelFilter = 'Subscription';
+                        const bmPatternToFilter = {
+                            '^Gold OA$': 'Gold OA',
+                            '^Diamond OA$': 'Diamond OA',
+                            '^Hybrid$': 'Hybrid',
+                            '^Subscription$': 'Subscription',
+                            '^S2O$': 'S2O',
+                            '^(\\s*)$': 'Unknown'
+                        };
+                        const bmFilterKey = bmPatternToFilter[bmSearch];
+                        if (bmFilterKey) {
+                            const bmFilterToButton = {
+                                'Gold OA': '#goldOABusinessModel',
+                                'Diamond OA': '#diamondOABusinessModel',
+                                'Hybrid': '#hybridBusinessModel',
+                                'Subscription': '#subscriptionBusinessModel',
+                                'S2O': '#s2oBusinessModel',
+                                'Unknown': '#unknownBusinessModel'
+                            };
+                            $(bmFilterToButton[bmFilterKey]).addClass('active');
+                            currentBusinessModelFilter = bmFilterKey;
                         } else {
                             $('#allBusinessModels').addClass('active');
                             currentBusinessModelFilter = 'all';
