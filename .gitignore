@@ -1,18 +1,8 @@
-.env
-.venv/
-.idea
-.vscode
-.DS_store
-**/.DS_Store
-__pycache__
-data
-logs
-zenodo
-node_modules/
-.github/*.md
-TODO.md
-TODOs
-wiki
-data/data_raw/*.csv
+
+**/__pycache__/
+.DS_Store
+.pytest_cache
+# pixi environments
+.pixi/*
+!.pixi/config.toml
 pixi.lock
-AGENTS.md
