@@ -3,6 +3,9 @@
 .DS_Store
 .pytest_cache
 # pixi environments
-.pixi/*
+.pixi
+node_modules/
+data
 !.pixi/config.toml
 pixi.lock
+.vscode
