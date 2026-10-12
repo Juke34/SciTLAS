@@ -1,0 +1,39 @@
+generated: '2026-01-01T00:00:00Z'
+sources:
+  doaj:
+    date: ''
+journals:
+- journal:
+    doaj: Journal A
+  publisher:
+    doaj: Elsevier
+    scimago: Elsevier
+- journal:
+    doaj: Journal B
+  publisher:
+    doaj: Springer Nature
+  publisher_type:
+    manual: {value: For-profit, date: '2026-01-01'}
+- journal:
+    doaj: Journal C
+  publisher:
+    doaj: MDPI
+  publisher_type:
+    doaj: Non-profit
+- journal:
+    doaj: Journal D
+  publisher:
+    doaj: Oxford University Press (OUP)
+- journal:
+    doaj: Journal E
+  publisher:
+    doaj: American Chemical Society (ACS)
+- journal:
+    doaj: Journal F
+  publisher:
+    doaj: Some Small Press
+- journal:
+    doaj: Journal G
+  publisher:
+    doaj: Plain Value Press
+  publisher_type: Non-profit
