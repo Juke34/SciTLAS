@@ -265,8 +265,7 @@ pixi run setup
 pixi install                           # Install Python + Node.js dependencies
 pixi run build                         # Copy vendor assets
 pixi run download-data                 # Download external data sources
-pixi run build-dataset                 # Build the master dataset
-pixi run populate-publisher-type       # Populate publisher_type as manual values
+pixi run build-dataset                 # Build the master dataset (add publisher_type as manual values)
 
 # Start the local preview server
 pixi run serve

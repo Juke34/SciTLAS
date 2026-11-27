@@ -117,9 +117,58 @@ const PUBLISHER_TYPE_CANONICAL = {
     'university press': 'University Press'
 };
 
+const PUBLISHER_TYPE_FILTERS = [
+    {value: 'Non-profit', buttonId: 'nonProfitPublishers', searchValue: 'Non-profit'},
+    {value: 'University Press', buttonId: 'universityPressPublishers', searchValue: 'University Press'},
+    {value: 'For-profit', buttonId: 'forProfitPublishers', searchValue: 'For-profit'},
+    {value: 'Predatory For-profit', buttonId: 'predatoryForProfitPublishers', searchValue: 'Predatory For-profit'},
+    {value: 'Unknown', buttonId: 'unknownPublishers', searchValue: 'Unknown'}
+];
+
+const PUBLISHER_TYPE_SEARCH_LIST_OPTIONS = PUBLISHER_TYPE_FILTERS.map(filter => ({
+    label: filter.value,
+    value: filter.searchValue
+}));
+
+const BUSINESS_MODEL_FILTERS = [
+    {value: 'Gold OA', buttonId: 'goldOABusinessModel', searchValue: 'Gold OA'},
+    {value: 'Diamond OA', buttonId: 'diamondOABusinessModel', searchValue: 'Diamond OA'},
+    {value: 'Hybrid', buttonId: 'hybridBusinessModel', searchValue: 'Hybrid'},
+    {value: 'Subscription', buttonId: 'subscriptionBusinessModel', searchValue: 'Subscription'},
+    {value: 'S2O', buttonId: 's2oBusinessModel', searchValue: 'S2O'},
+    {value: 'Unknown', buttonId: 'unknownBusinessModel', searchValue: 'Unknown'}
+];
+
+const BUSINESS_MODEL_SEARCH_LIST_OPTIONS = BUSINESS_MODEL_FILTERS.map(filter => ({
+    label: filter.value,
+    value: filter.searchValue
+}));
+
+const BUSINESS_MODEL_CANONICAL = Object.fromEntries(
+    BUSINESS_MODEL_FILTERS
+        .filter(filter => filter.value !== 'Unknown')
+        .map(filter => [filter.value.toLowerCase(), filter.value])
+);
+
 function normalizePublisherType(value) {
     if (!value) return value;
     return PUBLISHER_TYPE_CANONICAL[String(value).toLowerCase()] || value;
+}
+
+function publisherTypeFilterValue(value) {
+    const type = normalizePublisherType(value || '');
+    if (!type.trim()) return 'Unknown';
+    if (type.startsWith('Predatory For-profit')) return 'Predatory For-profit';
+    if (type.startsWith('For-profit')) return 'For-profit';
+    if (type.startsWith('Non-profit')) return 'Non-profit';
+    if (type.startsWith('University Press')) return 'University Press';
+    return type;
+}
+
+function businessModelFilterValue(value) {
+    const model = String(value || '').trim();
+    if (!model) return 'Unknown';
+    return BUSINESS_MODEL_CANONICAL[model.toLowerCase()] || model;
 }
 
 /**
@@ -166,8 +215,9 @@ function journalToRow(journal, activeSources, perColumnFilters) {
         let resolvedValue = '';
         if (allEntries.length > 0) {
             if (i === 1) {
-                // FIELD column: use activeFieldSources
-                const entry = allEntries.find(e => !e.source || activeFieldSources.has(e.source));
+                // FIELD column uses its own column selection, gated by the global sources.
+                const entry = allEntries.find(e => !e.source ||
+                    (activeFieldSources.has(e.source) && activeSources.has(e.source)));
                 resolvedValue = entry ? entry.value : '';
             } else {
                 // Other columns: use global activeSources, fall back to first available value
@@ -208,7 +258,8 @@ function parseDbJson(journals, activeSources, perColumnFilters) {
     const fieldSources = getFieldSourceKeys(journals);
     const allDataSources = getAllSourceKeys(journals);
 
-    if (activeFieldSources.size === 0 ||
+    const hasExplicitFieldFilter = perColumnFilters && perColumnFilters[1] instanceof Set;
+    if ((activeFieldSources.size === 0 && !hasExplicitFieldFilter) ||
         Array.from(activeFieldSources).some(source => !fieldSources.includes(source))) {
         activeFieldSources = new Set(fieldSources);
     }
@@ -289,10 +340,11 @@ $(document).ready(function () {
     let currentMinAPC = '0';
     let currentMaxAPC = '5000';
     let apcSearchRegistered = false;
-    let currentPublisherTypeFilter = 'all';
-    let currentBusinessModelFilter = 'all';
+    let currentPublisherTypeFilters = new Set();
+    let publisherTypeListFilterActive = false;
+    let currentBusinessModelFilters = new Set();
+    let businessModelListFilterActive = false;
     let currentValueMode = 'auto';
-    let activeSources = new Set();
     let lastHistogramSnapshot = null;
     let cachedApcBins = generateApcBins(APC_HISTOGRAM_BINS);
     let searchDebounceTimer = null;
@@ -300,15 +352,24 @@ $(document).ready(function () {
     let allSourcesForToggles = [];
     let cachedJournals = null;
 
-    // Sync all columnSourceFilter dropdown checkboxes with activeSources.
-    // Must be inside ready callback to close over the local activeSources.
+    function getColumnSourceSelection(colIndex) {
+        const columnSources = perColumnSourceFilters[colIndex];
+        if (columnSources instanceof Set) return columnSources;
+        if (colIndex === 1) {
+            return new Set(Array.from(activeFieldSources).filter(source => activeSources.has(source)));
+        }
+        return activeSources;
+    }
+
+    // Keep source filter dropdowns in sync with their column-specific selections.
     function syncColumnSourceFilterCheckboxes() {
         for (const colKey of Object.keys(columnSourceFilterCheckLists)) {
             var cl = columnSourceFilterCheckLists[colKey];
             if (!cl) continue;
             var btns = cl._s.buttons;
+            var selectedSources = getColumnSourceSelection(Number(colKey));
             for (var i = 0; i < btns.length; i++) {
-                btns[i].active(activeSources.has(btns[i].value()));
+                btns[i].active(selectedSources.has(btns[i].value()));
             }
             cl._updateCount();
         }
@@ -359,8 +420,6 @@ $(document).ready(function () {
                         var colIndex = checkList._s.host.idx();
 
                         if (colIndex >= 0) {
-                            // For FIELD column: determine partial state BEFORE updating activeFieldSources
-                            const oldActiveField = activeFieldSources ? new Set(activeFieldSources) : new Set(config.sources);
                             if (values.length === 0) {
                                 // Empty Set means "show nothing" (not "use default")
                                 perColumnSourceFilters[colIndex] = new Set();
@@ -371,8 +430,8 @@ $(document).ready(function () {
                             if (colIndex === 1) {
                                 activeFieldSources = values.length ? new Set(values) : new Set();
                             }
-                            // Update partial state tracking
-                            updatePartialStateOnFilterChange(oldActiveField);
+                            updatePartialState(allSourcesForToggles, activeSources);
+                            renderToggleButtonsInline();
                             if (redraw) {
                                 dt.rows().invalidate('data').draw(false);
                             }
@@ -382,20 +441,18 @@ $(document).ready(function () {
                     return {
                         label: formatSourceName(source),
                         value: source,
-                        active: activeSources.has(source)
+                        active: getColumnSourceSelection(colIndex).has(source)
                     };
                 }));
                 // Store reference so global toggle can sync checkboxes
                 columnSourceFilterCheckLists[colIndex] = checkList;
-                // After the DataTable restores its saved state, re-sync the checkboxes
-                // with activeSources. The vendor library's stateLoaded handler may have
-                // restored stale checkbox state from localStorage, overriding the
-                // activeSources-based values set by checkList.add().
+                // Restore this column's source selection after DataTables restores its saved state.
                 dt.on('stateLoaded', function () {
+                    var selectedSources = getColumnSourceSelection(colIndex);
                     for (const source of config.sources) {
                         var btn = checkList.button(source);
                         if (btn) {
-                            btn.active(activeSources.has(source));
+                            btn.active(selectedSources.has(source));
                         }
                     }
                     checkList._updateCount();
@@ -407,40 +464,11 @@ $(document).ready(function () {
     // Register the control now that we're inside the ready callback
     registerColumnSourceFilterControl();
 
-    function updatePartialStateOnFilterChange(oldActiveFieldForCol1) {
-        partiallyActiveSources.clear();
-        for (const colKey of Object.keys(perColumnSourceFilters)) {
-            const columnSources = perColumnSourceFilters[colKey];
-            if (columnSources instanceof Set) {
-                // A source is "partial" if the per-column filter differs from the baseline
-                // FIELD column (index 1) baseline is activeFieldSources (or oldActiveFieldForCol1 if provided)
-                let baseline;
-                if (colKey === '1' && oldActiveFieldForCol1) {
-                    baseline = oldActiveFieldForCol1;
-                } else if (colKey === '1') {
-                    baseline = activeFieldSources;
-                } else {
-                    baseline = activeSources;
-                }
-                for (const source of allSourcesForToggles) {
-                    const inColumn = columnSources.has(source);
-                    const inBaseline = baseline.has(source);
-                    if (inColumn !== inBaseline) {
-                        partiallyActiveSources.add(source);
-                    }
-                }
-            }
-        }
-        // Re-render toggle buttons to reflect new partial state
-        renderToggleButtonsInline();
-    }
-
     // Re-render toggle buttons inline without full table reload
     function renderToggleButtonsInline() {
         const container = $('#valueModeToggle');
-        const currentSources = activeSources;
         for (const source of allSourcesForToggles) {
-            const isActive = currentSources.has(source);
+            const isActive = activeSources.has(source);
             const isPartial = partiallyActiveSources.has(source);
             let $btn = container.find('.data-source-button[data-source="' + source + '"]');
             if ($btn.length === 0) {
@@ -450,30 +478,39 @@ $(document).ready(function () {
                     .attr('data-source', source)
                     .text(formatSourceName(source));
                 $btn.on('click', function () {
-                    const $this = $(this);
-                    const src = $this.attr('data-source');
-                    if (currentSources.has(src)) {
-                        if (currentSources.size > 1) {
-                            currentSources.delete(src);
-                            $this.removeClass('active');
-                            updatePartialState(allSourcesForToggles, activeSources);
-                        }
-                    } else {
-                        currentSources.add(src);
-                        $this.addClass('active');
-                        $this.removeClass('partial-active');
-                        partiallyActiveSources.delete(src);
-                    }
-                    // Refresh table data so rows are correctly added/removed based on activeSources
-                    refreshTableData();
-                    // Sync header dropdown checkboxes with the new activeSources
-                    syncColumnSourceFilterCheckboxes();
+                    toggleDataSource($(this).attr('data-source'));
                 });
                 container.append($btn);
             }
             $btn.toggleClass('active', isActive)
                 .toggleClass('partial-active', isPartial);
         }
+    }
+
+    function toggleDataSource(source) {
+        if (activeSources.has(source)) {
+            if (activeSources.size <= 1) return;
+            activeSources.delete(source);
+            for (const columnSources of Object.values(perColumnSourceFilters)) {
+                if (columnSources instanceof Set) {
+                    columnSources.delete(source);
+                }
+            }
+            activeFieldSources.delete(source);
+        } else {
+            activeSources.add(source);
+            for (const columnSources of Object.values(perColumnSourceFilters)) {
+                if (columnSources instanceof Set) {
+                    columnSources.add(source);
+                }
+            }
+            activeFieldSources.add(source);
+        }
+
+        updatePartialState(allSourcesForToggles, activeSources);
+        renderToggleButtonsInline();
+        refreshTableData();
+        syncColumnSourceFilterCheckboxes();
     }
 
     function escapeHtml(value) {
@@ -490,13 +527,13 @@ $(document).ready(function () {
         // FIELD column (index 1) uses perColumnSourceFilters when set, otherwise activeFieldSources
         if (columnIndex === 1) {
             const columnSources = perColumnFilters && perColumnFilters[1];
-            if (columnSources && columnSources instanceof Set && columnSources.size > 0) {
+            if (columnSources instanceof Set) {
                 return sourceData.filter(function (entry) {
-                    return !entry.source || columnSources.has(entry.source);
+                    return !entry.source || (columnSources.has(entry.source) && activeSources.has(entry.source));
                 });
             }
             return sourceData.filter(function (entry) {
-                return !entry.source || activeFieldSources.has(entry.source);
+                return !entry.source || (activeFieldSources.has(entry.source) && activeSources.has(entry.source));
             });
         }
         // Apply per-column filter if one is set for this column
@@ -647,42 +684,16 @@ $(document).ready(function () {
         return getVisibleSourceData(row, 1, perColumnSourceFilters).some(entry => entry.value !== '');
     }
 
-    function matchesPublisherFilter(row, filterKey) {
+    function matchesPublisherFilter(row, filterValues) {
+        if (filterValues.size === 0) return true;
         const publisherType = row && row[3] ? String(row[3]) : '';
-        switch (filterKey) {
-            case 'For-profit':
-                return publisherType.indexOf('For-profit') === 0;
-            case 'Non-profit':
-                return publisherType.indexOf('Non-profit') === 0;
-            case 'University Press':
-                return publisherType.indexOf('University Press') === 0;
-            case 'Predatory For-profit':
-                return publisherType.indexOf('Predatory For-profit') === 0;
-            case 'Unknown':
-                return publisherType.trim() === '';
-            default:
-                return true;
-        }
+        return filterValues.has(publisherTypeFilterValue(publisherType));
     }
 
-    function matchesBusinessModelFilter(row, filterKey) {
-        const businessModel = row && row[4] ? String(row[4]) : '';
-        switch (filterKey) {
-            case 'Diamond OA':
-                return businessModel === 'Diamond OA';
-            case 'Gold OA':
-                return businessModel === 'Gold OA';
-            case 'Hybrid':
-                return businessModel === 'Hybrid';
-            case 'Subscription':
-                return businessModel === 'Subscription';
-            case 'S2O':
-                return businessModel === 'S2O';
-            case 'Unknown':
-                return businessModel.trim() === '';
-            default:
-                return true;
-        }
+    function matchesBusinessModelFilter(row, filterValues) {
+        if (filterValues.size === 0) return true;
+        const businessModel = businessModelFilterValue(row && row[4] ? String(row[4]) : '');
+        return filterValues.has(businessModel);
     }
 
     // Source toggle buttons — dynamically generated from data sources
@@ -702,39 +713,20 @@ $(document).ready(function () {
                 .toggleClass('active', isActive)
                 .toggleClass('partial-active', !isActive && isPartial)
                 .on('click', function () {
-                    const $this = $(this);
-                    const src = $this.attr('data-source');
-                    if (currentSources.has(src)) {
-                        // Don't allow unchecking the last source
-                        if (currentSources.size > 1) {
-                            currentSources.delete(src);
-                            $this.removeClass('active');
-                            // Update partial state: remove if no column overrides remain
-                            updatePartialState(allSources, currentSources);
-                        }
-                    } else {
-                        currentSources.add(src);
-                        $this.addClass('active');
-                        $this.removeClass('partial-active');
-                        partiallyActiveSources.delete(src);
-                    }
-                    // Refresh table data so rows are correctly added/removed based on activeSources
-                    refreshTableData();
-                    // Sync header dropdown checkboxes with the new activeSources
-                    syncColumnSourceFilterCheckboxes();
+                    toggleDataSource($(this).attr('data-source'));
                 });
             container.append($btn);
         }
     }
 
-    // Track which sources have per-column overrides while globally disabled
+    // Track sources whose column selections differ from the global selection.
     function updatePartialState(allSources, currentSources) {
         partiallyActiveSources.clear();
         for (const colKey of Object.keys(perColumnSourceFilters)) {
             const sources = perColumnSourceFilters[colKey];
             if (sources instanceof Set) {
-                for (const src of sources) {
-                    if (!currentSources.has(src)) {
+                for (const src of allSources) {
+                    if (sources.has(src) !== currentSources.has(src)) {
                         partiallyActiveSources.add(src);
                     }
                 }
@@ -742,118 +734,242 @@ $(document).ready(function () {
         }
     }
 
+    function publisherTypeSearchPattern(filterValues) {
+        const selectedValues = PUBLISHER_TYPE_FILTERS
+            .filter(filter => filterValues.has(filter.value))
+            .map(filter => filter.searchValue);
+        return selectedValues.length ? `^(${selectedValues.join('|')})$` : '';
+    }
+
+    function publisherTypeFiltersFromSearch(search) {
+        if (!search) return new Set();
+        if (search === '^(\\s*)$') return new Set(['Unknown']);
+
+        const alternatives = search.match(/^\^\((.*)\)\$$/);
+        const values = alternatives
+            ? alternatives[1].split('|')
+            : [search.replace(/^\^|\$$/g, '')];
+        return new Set(values.filter(value =>
+            PUBLISHER_TYPE_FILTERS.some(filter => filter.searchValue === value)
+        ));
+    }
+
+    function updatePublisherTypeButtonHighlight(filterValues) {
+        $('.profit-status-button').removeClass('active');
+        if (filterValues.size === 0) {
+            $('#allPublishers').addClass('active');
+            return;
+        }
+        filterValues.forEach(filterValue => {
+            const filter = PUBLISHER_TYPE_FILTERS.find(item => item.value === filterValue);
+            if (filter) $('#' + filter.buttonId).addClass('active');
+        });
+    }
+
+    function syncColumnSearchList(tableApi, columnIndex, filterValues) {
+        const column = tableApi.column(columnIndex);
+        const searchButton = column.header().querySelector('button.dtcc-button_searchList');
+        if (!searchButton || searchButton.getAttribute('aria-expanded') !== 'true') return false;
+
+        const list = tableApi.table().container().querySelector('.dtcc-dropdown .dtcc-list-buttons');
+        if (!list) return false;
+
+        list.querySelectorAll('button.dtcc-button').forEach(button => {
+            const value = button.getAttribute('aria-label');
+            const shouldBeActive = filterValues.has(value);
+            const isActive = button.classList.contains('dtcc-button_active');
+            if (isActive !== shouldBeActive) button.click();
+        });
+        return true;
+    }
+
+    function syncPublisherTypeSearchList(tableApi, filterValues = currentPublisherTypeFilters) {
+        return syncColumnSearchList(tableApi, 3, filterValues);
+    }
+
+    function syncPublisherTypeFilterButtons(tableApi) {
+        const publisherColumn = tableApi.column(3);
+        const listFilter = publisherColumn.search.fixed('dtcc-list');
+
+        if (typeof listFilter === 'function') {
+            publisherTypeListFilterActive = true;
+            if (publisherColumn.search()) {
+                publisherColumn.search('');
+                setTimeout(() => tableApi.draw(false), 0);
+                return true;
+            }
+
+            const selectedFilters = PUBLISHER_TYPE_FILTERS
+                .filter(filter => listFilter(filter.searchValue))
+                .map(filter => filter.value);
+            currentPublisherTypeFilters = new Set(selectedFilters);
+            updatePublisherTypeButtonHighlight(currentPublisherTypeFilters);
+            return false;
+        }
+
+        if (publisherTypeListFilterActive) {
+            publisherTypeListFilterActive = false;
+            currentPublisherTypeFilters = new Set();
+            if (publisherColumn.search()) {
+                publisherColumn.search('');
+                setTimeout(() => tableApi.draw(false), 0);
+                return true;
+            }
+        } else {
+            const columnSearch = publisherColumn.search();
+            currentPublisherTypeFilters = publisherTypeFiltersFromSearch(columnSearch);
+            const searchPattern = publisherTypeSearchPattern(currentPublisherTypeFilters);
+            if (columnSearch && columnSearch !== searchPattern) {
+                publisherColumn.search(searchPattern, true, false, false);
+                setTimeout(() => tableApi.draw(false), 0);
+                return true;
+            }
+        }
+
+        updatePublisherTypeButtonHighlight(currentPublisherTypeFilters);
+        return false;
+    }
+
+    function applyPublisherTypeButtonFilter(filterValue) {
+        if (filterValue === 'all') {
+            currentPublisherTypeFilters = new Set();
+        } else {
+            currentPublisherTypeFilters = new Set(currentPublisherTypeFilters);
+            if (currentPublisherTypeFilters.has(filterValue)) {
+                currentPublisherTypeFilters.delete(filterValue);
+            } else {
+                currentPublisherTypeFilters.add(filterValue);
+            }
+        }
+        publisherTypeListFilterActive = false;
+        updatePublisherTypeButtonHighlight(currentPublisherTypeFilters);
+        if (!dataTable) return;
+
+        const publisherColumn = dataTable.column(3);
+        const searchButton = publisherColumn.header().querySelector('button.dtcc-button_searchList');
+        const searchListOpen = searchButton && searchButton.getAttribute('aria-expanded') === 'true';
+        publisherColumn.columnControl.searchClear();
+        publisherColumn.search('', false, false, false);
+        if (!searchListOpen || !syncPublisherTypeSearchList(dataTable)) {
+            const searchPattern = publisherTypeSearchPattern(currentPublisherTypeFilters);
+            if (searchPattern) {
+                publisherColumn.search(searchPattern, true, false, false);
+            }
+        }
+        dataTable.page(0).draw('page');
+    }
+
     // Profit status filter buttons
-    $('#allPublishers').on('click', function () {
-        $('.profit-status-button').removeClass('active');
-        $(this).addClass('active');
-        if (dataTable) {
-            currentPublisherTypeFilter = 'all';
-            dataTable.column(3).search('').page(0).draw('page');
-        }
-    });
-    $('#forProfitPublishers').on('click', function () {
-        $('.profit-status-button').removeClass('active');
-        $(this).addClass('active');
-        if (dataTable) {
-            currentPublisherTypeFilter = 'For-profit';
-            dataTable.column(3).search(currentPublisherTypeFilter, false, false, false).page(0).draw('page');
-        }
-    });
-    $('#universityPressPublishers').on('click', function () {
-        $('.profit-status-button').removeClass('active');
-        $(this).addClass('active');
-        if (dataTable) {
-            currentPublisherTypeFilter = 'University Press';
-            dataTable.column(3).search(currentPublisherTypeFilter, false, false, false).page(0).draw('page');
-        }
-    });
-    $('#nonProfitPublishers').on('click', function () {
-        $('.profit-status-button').removeClass('active');
-        $(this).addClass('active');
-        if (dataTable) {
-            currentPublisherTypeFilter = 'Non-profit';
-            dataTable.column(3).search(currentPublisherTypeFilter, false, false, false).page(0).draw('page');
-        }
-    });
-    $('#predatoryForProfitPublishers').on('click', function () {
-        $('.profit-status-button').removeClass('active');
-        $(this).addClass('active');
-        if (dataTable) {
-            currentPublisherTypeFilter = 'Predatory For-profit';
-            dataTable.column(3).search(currentPublisherTypeFilter, false, false, false).page(0).draw('page');
-        }
-    });
-    $('#unknownPublishers').on('click', function () {
-        $('.profit-status-button').removeClass('active');
-        $(this).addClass('active');
-        if (dataTable) {
-            currentPublisherTypeFilter = 'Unknown';
-            // Match rows whose resolved publisher_type is empty
-            dataTable.column(3).search('^(\\s*)$', true, false, false).page(0).draw('page');
-        }
+    $('#allPublishers').on('click', () => applyPublisherTypeButtonFilter('all'));
+    PUBLISHER_TYPE_FILTERS.forEach(filter => {
+        $('#' + filter.buttonId).on('click', () => applyPublisherTypeButtonFilter(filter.value));
     });
 
-    // Business model filter buttons
-    // Maps a business model filter key to the DataTables column search pattern
-    function businessModelSearchPattern(filterKey) {
-        switch (filterKey) {
-            case 'Gold OA':
-                return '^Gold OA$';
-            case 'Diamond OA':
-                return '^Diamond OA$';
-            case 'Hybrid':
-                return '^Hybrid$';
-            case 'Subscription':
-                return '^Subscription$';
-            case 'S2O':
-                return '^S2O$';
-            case 'Unknown':
-                // Match rows whose resolved business_model is empty
-                return '^(\\s*)$';
-            default:
-                return '';
-        }
+    function businessModelSearchPattern(filterValues) {
+        const selectedValues = BUSINESS_MODEL_FILTERS
+            .filter(filter => filterValues.has(filter.value))
+            .map(filter => filter.searchValue);
+        return selectedValues.length ? `^(${selectedValues.join('|')})$` : '';
     }
-    function applyBusinessModelFilter(filterKey) {
-        currentBusinessModelFilter = filterKey;
-        if (dataTable) {
-            dataTable.column(4).search(businessModelSearchPattern(filterKey), true, false, true).page(0).draw('page');
-        }
+
+    function businessModelFiltersFromSearch(search) {
+        if (!search) return new Set();
+        if (search === '^(\\s*)$') return new Set(['Unknown']);
+
+        const alternatives = search.match(/^\^\((.*)\)\$$/);
+        const values = alternatives
+            ? alternatives[1].split('|')
+            : [search.replace(/^\^|\$$/g, '')];
+        return new Set(values
+            .map(value => businessModelFilterValue(value))
+            .filter(value => BUSINESS_MODEL_FILTERS.some(filter => filter.value === value)));
     }
-    $('#allBusinessModels').on('click', function () {
+
+    function updateBusinessModelButtonHighlight(filterValues) {
         $('.business-model-button').removeClass('active');
-        $(this).addClass('active');
-        applyBusinessModelFilter('all');
-    });
-    $('#goldOABusinessModel').on('click', function () {
-        $('.business-model-button').removeClass('active');
-        $(this).addClass('active');
-        applyBusinessModelFilter('Gold OA');
-    });
-    $('#diamondOABusinessModel').on('click', function () {
-        $('.business-model-button').removeClass('active');
-        $(this).addClass('active');
-        applyBusinessModelFilter('Diamond OA');
-    });
-    $('#hybridBusinessModel').on('click', function () {
-        $('.business-model-button').removeClass('active');
-        $(this).addClass('active');
-        applyBusinessModelFilter('Hybrid');
-    });
-    $('#subscriptionBusinessModel').on('click', function () {
-        $('.business-model-button').removeClass('active');
-        $(this).addClass('active');
-        applyBusinessModelFilter('Subscription');
-    });
-    $('#s2oBusinessModel').on('click', function () {
-        $('.business-model-button').removeClass('active');
-        $(this).addClass('active');
-        applyBusinessModelFilter('S2O');
-    });
-    $('#unknownBusinessModel').on('click', function () {
-        $('.business-model-button').removeClass('active');
-        $(this).addClass('active');
-        applyBusinessModelFilter('Unknown');
+        if (filterValues.size === 0) {
+            $('#allBusinessModels').addClass('active');
+            return;
+        }
+        filterValues.forEach(filterValue => {
+            const filter = BUSINESS_MODEL_FILTERS.find(item => item.value === filterValue);
+            if (filter) $('#' + filter.buttonId).addClass('active');
+        });
+    }
+
+    function syncBusinessModelSearchList(tableApi, filterValues = currentBusinessModelFilters) {
+        return syncColumnSearchList(tableApi, 4, filterValues);
+    }
+
+    function syncBusinessModelFilterButtons(tableApi) {
+        const businessModelColumn = tableApi.column(4);
+        const listFilter = businessModelColumn.search.fixed('dtcc-list');
+
+        if (typeof listFilter === 'function') {
+            businessModelListFilterActive = true;
+            if (businessModelColumn.search()) {
+                businessModelColumn.search('');
+                setTimeout(() => tableApi.draw(false), 0);
+                return true;
+            }
+
+            currentBusinessModelFilters = new Set(BUSINESS_MODEL_FILTERS
+                .filter(filter => listFilter(filter.searchValue))
+                .map(filter => filter.value));
+        } else if (businessModelListFilterActive) {
+            businessModelListFilterActive = false;
+            currentBusinessModelFilters = new Set();
+            if (businessModelColumn.search()) {
+                businessModelColumn.search('');
+                setTimeout(() => tableApi.draw(false), 0);
+                return true;
+            }
+        } else {
+            currentBusinessModelFilters = businessModelFiltersFromSearch(businessModelColumn.search());
+            const searchPattern = businessModelSearchPattern(currentBusinessModelFilters);
+            if (businessModelColumn.search() && businessModelColumn.search() !== searchPattern) {
+                businessModelColumn.search(searchPattern, true, false, true);
+                setTimeout(() => tableApi.draw(false), 0);
+                return true;
+            }
+        }
+
+        updateBusinessModelButtonHighlight(currentBusinessModelFilters);
+        return false;
+    }
+
+    function applyBusinessModelFilter(filterValue) {
+        if (filterValue === 'all') {
+            currentBusinessModelFilters = new Set();
+        } else {
+            currentBusinessModelFilters = new Set(currentBusinessModelFilters);
+            if (currentBusinessModelFilters.has(filterValue)) {
+                currentBusinessModelFilters.delete(filterValue);
+            } else {
+                currentBusinessModelFilters.add(filterValue);
+            }
+        }
+        businessModelListFilterActive = false;
+        updateBusinessModelButtonHighlight(currentBusinessModelFilters);
+        if (!dataTable) return;
+
+        const businessModelColumn = dataTable.column(4);
+        const searchButton = businessModelColumn.header().querySelector('button.dtcc-button_searchList');
+        const searchListOpen = searchButton && searchButton.getAttribute('aria-expanded') === 'true';
+        businessModelColumn.columnControl.searchClear();
+        businessModelColumn.search('', false, false, false);
+        if (!searchListOpen || !syncBusinessModelSearchList(dataTable)) {
+            const searchPattern = businessModelSearchPattern(currentBusinessModelFilters);
+            if (searchPattern) {
+                businessModelColumn.search(searchPattern, true, false, true);
+            }
+        }
+        dataTable.page(0).draw('page');
+    }
+
+    $('#allBusinessModels').on('click', () => applyBusinessModelFilter('all'));
+    BUSINESS_MODEL_FILTERS.forEach(filter => {
+        $('#' + filter.buttonId).on('click', () => applyBusinessModelFilter(filter.value));
     });
 
     // APC distribution - optimized to use pre-computed bins
@@ -918,16 +1034,22 @@ $(document).ready(function () {
     // Recompute and update counts for publisher type and business model buttons
     function refreshCountsFromTable(tableApi) {
         tableApi.column(3).search('');
-        tableApi.column(4).search('');
-        const allRows = tableApi.rows({search: 'applied'}).data().toArray();
-
-        if (currentPublisherTypeFilter === 'Unknown') {
-            tableApi.column(3).search('^(\\s*)$', true, false, false);
-        } else if (currentPublisherTypeFilter !== 'all') {
-            tableApi.column(3).search(currentPublisherTypeFilter, false, false, false);
+        const businessModelColumn = tableApi.column(4);
+        businessModelColumn.search('');
+        const businessModelListFilter = businessModelColumn.search.fixed('dtcc-list');
+        if (typeof businessModelListFilter === 'function') {
+            businessModelColumn.search.fixed('dtcc-list', '');
         }
-        if (currentBusinessModelFilter !== 'all') {
-            tableApi.column(4).search(businessModelSearchPattern(currentBusinessModelFilter), true, false, true);
+        const allRows = tableApi.rows({search: 'applied'}).data().toArray();
+        if (typeof businessModelListFilter === 'function') {
+            businessModelColumn.search.fixed('dtcc-list', businessModelListFilter);
+        }
+
+        if (!publisherTypeListFilterActive && currentPublisherTypeFilters.size > 0) {
+            tableApi.column(3).search(publisherTypeSearchPattern(currentPublisherTypeFilters), true, false, false);
+        }
+        if (!businessModelListFilterActive && currentBusinessModelFilters.size > 0) {
+            businessModelColumn.search(businessModelSearchPattern(currentBusinessModelFilters), true, false, true);
         }
 
         let publisherConsidered = 0;
@@ -939,29 +1061,24 @@ $(document).ready(function () {
         allRows.forEach((row) => {
             if (!rowPassesApcAndField(row)) return;
 
-            const publisherType = row && row[3] ? String(row[3]) : '';
-            const businessModel = row && row[4] ? String(row[4]) : '';
+            const publisherType = publisherTypeFilterValue(row && row[3] ? String(row[3]) : '');
+            const businessModel = businessModelFilterValue(row && row[4] ? String(row[4]) : '');
 
-            const matchesBM = matchesBusinessModelFilter(row, currentBusinessModelFilter);
-            const matchesPub = matchesPublisherFilter(row, currentPublisherTypeFilter);
+            const matchesBM = matchesBusinessModelFilter(row, currentBusinessModelFilters);
+            const matchesPub = matchesPublisherFilter(row, currentPublisherTypeFilters);
 
             if (matchesBM) {
                 publisherConsidered++;
-                if (publisherType === 'Non-profit') publisherTypeCounts['Non-profit']++;
-                else if (publisherType.indexOf('For-profit') === 0) publisherTypeCounts['For-profit']++;
-                else if (publisherType.indexOf('University Press') === 0) publisherTypeCounts['University Press']++;
-                else if (publisherType.indexOf('Predatory For-profit') === 0) publisherTypeCounts['Predatory For-profit']++;
-                else if (publisherType.trim() === '') publisherTypeCounts['Unknown']++;
+                if (Object.prototype.hasOwnProperty.call(publisherTypeCounts, publisherType)) {
+                    publisherTypeCounts[publisherType]++;
+                }
             }
 
             if (matchesPub) {
                 businessConsidered++;
-                if (businessModel === 'Gold OA') businessModelCounts['Gold OA']++;
-                else if (businessModel === 'Diamond OA') businessModelCounts['Diamond OA']++;
-                else if (businessModel === 'Hybrid') businessModelCounts['Hybrid']++;
-                else if (businessModel === 'Subscription') businessModelCounts['Subscription']++;
-                else if (businessModel === 'S2O') businessModelCounts['S2O']++;
-                else if (businessModel.trim() === '') businessModelCounts['Unknown']++;
+                if (Object.prototype.hasOwnProperty.call(businessModelCounts, businessModel)) {
+                    businessModelCounts[businessModel]++;
+                }
             }
         });
 
@@ -990,12 +1107,13 @@ $(document).ready(function () {
 
             if (count === 0) {
                 $button.addClass('hidden');
-                if ($button.hasClass('active')) {
-                    $button.removeClass('active');
-                    $('.business-model-button').removeClass('active');
-                    $('#allBusinessModels').addClass('active');
-                    currentBusinessModelFilter = 'all';
-                    tableApi.column(4).search('').page(0).draw('page');
+                if (currentBusinessModelFilters.has(btn.key)) {
+                    currentBusinessModelFilters = new Set();
+                    businessModelListFilterActive = false;
+                    updateBusinessModelButtonHighlight(currentBusinessModelFilters);
+                    businessModelColumn.columnControl.searchClear();
+                    businessModelColumn.search('');
+                    setTimeout(() => tableApi.page(0).draw('page'), 0);
                 }
             } else {
                 $button.removeClass('hidden');
@@ -1265,6 +1383,30 @@ $(document).ready(function () {
                 const desiredVisible = allHeadersText.map(h => mandatoryHeaders.has(h) || defaultVisibleHeaders.has(h));
                 const toHide = desiredVisible.map((v, i) => (v ? null : i)).filter(i => i !== null);
                 let firstDrawCompleted = false;
+                const buildColumnControlContent = (searchListOptions = null) => [
+                    'order',
+                    {
+                        extend: 'dropdown',
+                        text: '<i class="fa-solid fa-droplet"></i> Sources',
+                        className: 'columnSourceFilter',
+                        content: [{
+                            extend: 'columnSourceFilter',
+                            sources: allDataSources,
+                            title: 'Filter by source'
+                        }]
+                    },
+                    {
+                        extend: 'dropdown',
+                        icon: 'search',
+                        className: 'searchList',
+                        content: [{
+                            extend: 'searchList',
+                            orthogonal: 'filter',
+                            title: 'Filter by value',
+                            ...(searchListOptions ? {options: searchListOptions} : {})
+                        }]
+                    }
+                ];
 
                 console.time('DataTable initialization');
                 dataTable = $('#journalTable').DataTable({
@@ -1279,34 +1421,7 @@ $(document).ready(function () {
                         caseInsensitive: true,
                         search: currentSearch
                     },
-                    columnControl: [
-                        'order',
-                        {
-                            extend: 'dropdown',
-                            text: '<i class="fa-solid fa-droplet"></i> Sources',
-                            className: 'columnSourceFilter',
-                            content: [{
-                                extend: 'columnSourceFilter',
-                                sources: allDataSources,
-                                title: 'Filter by source'
-                            }]
-                        },
-                        {
-                            extend: 'dropdown',
-                            icon: 'search',
-                            className: 'searchList',
-                            content: [
-                                // Options auto-derive from the column's filter values.
-                                // orthogonal: 'filter' makes the label use the clean
-                                // resolved value (no source prefix) for every column,
-                                // instead of the display HTML that includes "Source:".
-                                // journalToRow also normalizes publisher_type to canonical
-                                // labels (normalizePublisherType), so the vendor's
-                                // case-sensitive exact-match filter works across sources.
-                                {extend: 'searchList', orthogonal: 'filter', title: 'Filter by value'}
-                            ]
-                        }
-                    ],
+                    columnControl: buildColumnControlContent(),
                     ordering: {
                         indicators: false,
                         handler: false
@@ -1413,8 +1528,10 @@ $(document).ready(function () {
                                 updateApcLabel();
                                 updateRangeSliderBackground();
                                 // Reset publisher type + business model buttons
-                                currentPublisherTypeFilter = 'all';
-                                currentBusinessModelFilter = 'all';
+                                currentPublisherTypeFilters = new Set();
+                                publisherTypeListFilterActive = false;
+                                currentBusinessModelFilters = new Set();
+                                businessModelListFilterActive = false;
                                 $('.profit-status-button').removeClass('active');
                                 $('#allPublishers').addClass('active');
                                 $('.business-model-button').removeClass('active');
@@ -1463,6 +1580,14 @@ $(document).ready(function () {
                     autoWidth: true,
                     responsive: true,
                     columnDefs: [
+                        {
+                            targets: 3,
+                            columnControl: {target: 0, content: buildColumnControlContent(PUBLISHER_TYPE_SEARCH_LIST_OPTIONS)}
+                        },
+                        {
+                            targets: 4,
+                            columnControl: {target: 0, content: buildColumnControlContent(BUSINESS_MODEL_SEARCH_LIST_OPTIONS)}
+                        },
                         // Force plain string type: the journal column contains
                         // HTML spans, which makes DataTables auto-detect the
                         // 'html-utf8' type and sort via localeCompare on the
@@ -1477,6 +1602,12 @@ $(document).ready(function () {
                         {
                             targets: '_all',
                             render: function (data, type, row, meta) {
+                                if (type === 'filter' && meta.col === 3) {
+                                    return publisherTypeFilterValue(data);
+                                }
+                                if (type === 'filter' && meta.col === 4) {
+                                    return businessModelFilterValue(data);
+                                }
                                 // Only build display HTML for the 'display' type.
                                 // Returning raw data for sort/type/filter keeps
                                 // DataTables' type detection and sorting fast
@@ -1541,6 +1672,10 @@ $(document).ready(function () {
                     drawCallback: function () {
                         var table = this.api();
                         console.time('drawCallback');
+                        if (syncPublisherTypeFilterButtons(table) || syncBusinessModelFilterButtons(table)) {
+                            console.timeEnd('drawCallback');
+                            return;
+                        }
                         refreshHistogramFromTable(table);
                         refreshCountsFromTable(table);
                         // Highlight the search icon of columns that have an
@@ -1549,14 +1684,25 @@ $(document).ready(function () {
                             var th = this.header();
                             var searchBtn = th.querySelector('button.dtcc-button_searchList');
                             if (searchBtn) {
-                                searchBtn.classList.toggle('dtcc-filter-active', !!this.search.fixed('dtcc-list'));
+                                var hasColumnSearch = !!this.search() ||
+                                    !!this.search.fixed('dtcc-list') ||
+                                    !!this.search.fixed('dtcc');
+                                searchBtn.classList.toggle('dtcc-filter-active', hasColumnSearch);
                             }
                             // Highlight the Sources (droplet) icon when the
-                            // column's source filter excludes at least one source.
+                            // column's source filter changes the effective source set.
                             var sourceBtn = th.querySelector('button.dtcc-button_columnSourceFilter');
                             if (sourceBtn) {
                                 var colSources = perColumnSourceFilters[index];
-                                var hasSourceFilter = !!(colSources && colSources.size < allDataSources.length);
+                                var baselineSources = index === 1 ? activeFieldSources : activeSources;
+                                var effectiveColumnSources = index === 1
+                                    ? colSources
+                                    : colSources && new Set(
+                                        Array.from(colSources).filter(source => activeSources.has(source))
+                                    );
+                                var hasSourceFilter = effectiveColumnSources instanceof Set &&
+                                    (effectiveColumnSources.size !== baselineSources.size ||
+                                        Array.from(effectiveColumnSources).some(source => !baselineSources.has(source)));
                                 sourceBtn.classList.toggle('dtcc-filter-active', hasSourceFilter);
                             }
                         });
@@ -1570,57 +1716,23 @@ $(document).ready(function () {
                         $('.dt-input').attr('placeholder', 'Search terms...');
 
                         // Sync publisher and business model filter buttons with restored state
-                        $('.profit-status-button').removeClass('active');
-                        const pubSearch = table.column(3).search();
-                        if (!pubSearch) {
-                            $('#allPublishers').addClass('active');
-                            currentPublisherTypeFilter = 'all';
-                        } else if (pubSearch.indexOf('For-profit') === 0) {
-                            $('#forProfitPublishers').addClass('active');
-                            currentPublisherTypeFilter = 'For-profit';
-                        } else if (pubSearch.indexOf('Non-profit') === 0) {
-                            $('#nonProfitPublishers').addClass('active');
-                            currentPublisherTypeFilter = 'Non-profit';
-                        } else if (pubSearch.indexOf('University Press') === 0) {
-                            $('#universityPressPublishers').addClass('active');
-                            currentPublisherTypeFilter = 'University Press';
-                        } else if (pubSearch.indexOf('Predatory For-profit') === 0) {
-                            $('#predatoryForProfitPublishers').addClass('active');
-                            currentPublisherTypeFilter = 'Predatory For-profit';
-                        } else if (pubSearch.indexOf('^(') === 0) {
-                            $('#unknownPublishers').addClass('active');
-                            currentPublisherTypeFilter = 'Unknown';
-                        } else {
-                            $('#allPublishers').addClass('active');
-                            currentPublisherTypeFilter = 'all';
+                        syncPublisherTypeFilterButtons(table);
+                        const publisherSearchButton = table.column(3).header()
+                            .querySelector('button.dtcc-button_searchList');
+                        if (publisherSearchButton) {
+                            publisherSearchButton.addEventListener('click', () => {
+                                setTimeout(() => syncPublisherTypeSearchList(table), 0);
+                            });
+                        }
+                        const businessModelSearchButton = table.column(4).header()
+                            .querySelector('button.dtcc-button_searchList');
+                        if (businessModelSearchButton) {
+                            businessModelSearchButton.addEventListener('click', () => {
+                                setTimeout(() => syncBusinessModelSearchList(table), 0);
+                            });
                         }
 
-                        $('.business-model-button').removeClass('active');
-                        const bmSearch = table.column(4).search();
-                        const bmPatternToFilter = {
-                            '^Gold OA$': 'Gold OA',
-                            '^Diamond OA$': 'Diamond OA',
-                            '^Hybrid$': 'Hybrid',
-                            '^Subscription$': 'Subscription',
-                            '^S2O$': 'S2O',
-                            '^(\\s*)$': 'Unknown'
-                        };
-                        const bmFilterKey = bmPatternToFilter[bmSearch];
-                        if (bmFilterKey) {
-                            const bmFilterToButton = {
-                                'Gold OA': '#goldOABusinessModel',
-                                'Diamond OA': '#diamondOABusinessModel',
-                                'Hybrid': '#hybridBusinessModel',
-                                'Subscription': '#subscriptionBusinessModel',
-                                'S2O': '#s2oBusinessModel',
-                                'Unknown': '#unknownBusinessModel'
-                            };
-                            $(bmFilterToButton[bmFilterKey]).addClass('active');
-                            currentBusinessModelFilter = bmFilterKey;
-                        } else {
-                            $('#allBusinessModels').addClass('active');
-                            currentBusinessModelFilter = 'all';
-                        }
+                        syncBusinessModelFilterButtons(table);
 
                         table.on('column-visibility.dt', function (e, settings, column, state) {
                             settings.aoColumns[column].bSearchable = state;
