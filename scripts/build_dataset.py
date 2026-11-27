@@ -140,15 +140,12 @@ def _normalize_doaj_field(field_str: str | None) -> str | None:
 # ──────────────────────────────────────────────────────────────────────────────
 
 def load_raw_source(src_cfg: dict) -> pl.DataFrame | None:
-    """Load CSV file, lowercase ALL column names, apply value_replacements,
-    then rename columns per mapping; return None if file missing.
+    """Load configured CSV columns, rename them, and normalize shared fields.
 
     All CSV column names are lowercased to ensure consistent matching.
     Value replacements are applied using case-insensitive matching against
-    the lowercased values.
-
-    No column filtering is performed — all CSV columns are kept.
-    No column renaming is performed unless the target differs from the source.
+    the lowercased values. Only mapped columns and configured static fields are
+    kept, so source-specific transforms always refer to named canonical columns.
     """
     file_path = Path(src_cfg.get("file", ""))
     if not file_path.exists():
@@ -199,7 +196,90 @@ def load_raw_source(src_cfg: dict) -> pl.DataFrame | None:
             ).alias(target)
         )
 
-    return df
+    # Keep only explicitly mapped columns; avoid relying on source column order
+    # or accidentally consuming unrelated columns in source-specific transforms.
+    mapped_targets = [flat_map[c] for c in existing]
+    static_fields = src_cfg.get("static_fields", {})
+    keep = list(dict.fromkeys(mapped_targets + list(static_fields)))
+    if keep:
+        df = df.select([col for col in keep if col in df.columns])
+    if static_fields:
+        df = df.with_columns(
+            [pl.lit(value).alias(field) for field, value in static_fields.items()]
+        )
+
+    return normalize_common_fields(df)
+
+
+def normalize_common_fields(df: pl.DataFrame) -> pl.DataFrame:
+    """Apply the shared parsing and normalization for canonical output fields."""
+    expressions: list[pl.Expr] = []
+
+    if "apc_euros" in df.columns:
+        def parse_euros(value: str | None) -> int | None:
+            if value is None:
+                return None
+            text = str(value).strip()
+            # Do not interpret a non-EUR currency as an amount in euros.
+            if re.search(r"[a-zA-Z]", text) and "eur" not in text.lower():
+                return None
+            parsed = format_APC(text)
+            return int(parsed) if parsed else None
+
+        expressions.append(
+            pl.col("apc_euros")
+            .map_elements(parse_euros, return_dtype=pl.Int64)
+            .alias("apc_euros")
+        )
+
+    for column in ("issn_e", "issn_p", "issn_l"):
+        if column in df.columns:
+            expressions.append(
+                pl.col(column)
+                .map_elements(format_issn, return_dtype=pl.Utf8)
+                .alias(column)
+            )
+
+    for column, normalizer in (
+        ("publisher", normalize_publisher),
+        ("country", standardize_country_name),
+        ("institution", normalize_institution),
+        ("website", format_url),
+    ):
+        if column in df.columns:
+            expressions.append(
+                pl.col(column)
+                .map_elements(normalizer, return_dtype=pl.Utf8)
+                .alias(column)
+            )
+
+    if "scimago rank" in df.columns:
+        expressions.append(
+            pl.col("scimago rank")
+            .cast(pl.Utf8)
+            .str.replace_all(",", ".")
+            .str.replace_all(r"[^\d.]", "")
+            .cast(pl.Float64, strict=False)
+            .alias("scimago rank")
+        )
+    if "h_index" in df.columns:
+        expressions.append(
+            pl.col("h_index").cast(pl.Int64, strict=False).alias("h_index")
+        )
+    if "pci_partner" in df.columns:
+        expressions.append(
+            pl.when(
+                pl.col("pci_partner")
+                .cast(pl.Utf8)
+                .str.to_lowercase()
+                .str.contains("pci")
+            )
+            .then(pl.lit("PCI friendly"))
+            .otherwise(pl.lit(None))
+            .alias("pci_partner")
+        )
+
+    return df.with_columns(expressions) if expressions else df
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -211,41 +291,6 @@ def load_doaj(src_cfg: dict) -> pl.DataFrame | None:
     if df is None:
         return None
 
-    # APC: parse "1000 EUR" -> int; null if non-EUR currency
-    if "apc_euros" in df.columns:
-        def extract_eur(v: str | None) -> int | None:
-            if v is None:
-                return None
-            s = str(v).strip()
-            if "EUR" not in s.upper():
-                return None
-            digits = format_APC(s)
-            return int(digits) if digits else None
-        df = df.with_columns(
-            pl.col("apc_euros").map_elements(extract_eur, return_dtype=pl.Int64).alias("apc_euros")
-        )
-
-    for col in ("issn_e", "issn_p"):
-        if col in df.columns:
-            df = df.with_columns(
-                pl.col(col).map_elements(format_issn, return_dtype=pl.Utf8).alias(col)
-            )
-    if "publisher" in df.columns:
-        df = df.with_columns(
-            pl.col("publisher").map_elements(normalize_publisher, return_dtype=pl.Utf8).alias("publisher")
-        )
-    if "institution" in df.columns:
-        df = df.with_columns(
-            pl.col("institution").map_elements(normalize_institution, return_dtype=pl.Utf8).alias("institution")
-        )
-    if "country" in df.columns:
-        df = df.with_columns(
-            pl.col("country").map_elements(standardize_country_name, return_dtype=pl.Utf8).alias("country")
-        )
-    if "website" in df.columns:
-        df = df.with_columns(
-            pl.col("website").map_elements(format_url, return_dtype=pl.Utf8).alias("website")
-        )
     if "field" in df.columns:
         df = df.with_columns(
             pl.col("field").map_elements(
@@ -260,15 +305,6 @@ def load_openapc(src_cfg: dict) -> pl.DataFrame | None:
     df = load_raw_source(src_cfg)
     if df is None:
         return None
-
-    if "apc_euros" in df.columns:
-        df = df.with_columns(
-            pl.col("apc_euros")
-            .cast(pl.Utf8)
-            .map_elements(format_APC, return_dtype=pl.Utf8)
-            .cast(pl.Int64, strict=False)
-            .alias("apc_euros")
-        )
 
     if "period" in df.columns:
         df = df.with_columns(pl.col("period").cast(pl.Int64, strict=False).alias("period"))
@@ -301,7 +337,7 @@ def load_openapc(src_cfg: dict) -> pl.DataFrame | None:
             .then(pl.lit("Hybrid"))
             .otherwise(pl.lit(None))
             .first()
-            .alias("business model")
+            .alias("business_model")
         )
     for col in ("issn_e", "issn_p", "issn_l"):
         if col in df.columns:
@@ -312,15 +348,6 @@ def load_openapc(src_cfg: dict) -> pl.DataFrame | None:
     if "is_hybrid" in df.columns:
         df = df.drop("is_hybrid")
 
-    for col in ("issn_e", "issn_p", "issn_l"):
-        if col in df.columns:
-            df = df.with_columns(
-                pl.col(col).map_elements(format_issn, return_dtype=pl.Utf8).alias(col)
-            )
-    if "publisher" in df.columns:
-        df = df.with_columns(
-            pl.col("publisher").map_elements(normalize_publisher, return_dtype=pl.Utf8).alias("publisher")
-        )
     return df
 
 
@@ -329,45 +356,31 @@ def load_scimago(src_cfg: dict) -> pl.DataFrame | None:
     if df is None:
         return None
 
-    if "scimago rank" in df.columns:
-        df = format_Scimago_Rank(df, "scimago rank")
-
     # Derive business_model from OA flags (values are "Yes"/"No" in raw data)
-    if "open access" in df.columns and "open access diamond" in df.columns:
+    if "_open_access" in df.columns and "_open_access_diamond" in df.columns:
         df = df.with_columns(
-            pl.when(pl.col("open access diamond").cast(pl.Utf8).str.to_lowercase() == "yes")
+            pl.when(pl.col("_open_access_diamond").cast(pl.Utf8).str.to_lowercase() == "yes")
             .then(pl.lit("Diamond OA"))
-            .when(pl.col("open access").cast(pl.Utf8).str.to_lowercase() == "yes")
+            .when(pl.col("_open_access").cast(pl.Utf8).str.to_lowercase() == "yes")
             .then(pl.lit("Gold OA"))
             .otherwise(pl.lit(None))
-            .alias("business model")
-        ).drop(["open access", "open access diamond"])
+            .alias("business_model")
+        ).drop(["_open_access", "_open_access_diamond"])
 
     # Classify ISSNs from Scimago raw field
-    if "issn" in df.columns:
+    if "_issn" in df.columns:
         issn_lookup = load_issn_type_lookup()
         df = df.with_columns([
-            pl.col("issn").map_elements(
+            pl.col("_issn").map_elements(
                 lambda x: classify_scimago_issns(x, issn_lookup)[0], return_dtype=pl.Utf8
             ).alias("issn_e"),
-            pl.col("issn").map_elements(
+            pl.col("_issn").map_elements(
                 lambda x: classify_scimago_issns(x, issn_lookup)[1], return_dtype=pl.Utf8
             ).alias("issn_p"),
-            pl.col("issn").map_elements(
+            pl.col("_issn").map_elements(
                 lambda x: classify_scimago_issns(x, issn_lookup)[2], return_dtype=pl.Utf8
             ).alias("issn_l"),
-        ]).drop("issn")
-
-    if "publisher" in df.columns:
-        df = df.with_columns(
-            pl.col("publisher").map_elements(normalize_publisher, return_dtype=pl.Utf8).alias("publisher")
-        )
-    if "country" in df.columns:
-        df = df.with_columns(
-            pl.col("country").map_elements(standardize_country_name, return_dtype=pl.Utf8).alias("country")
-        )
-    if "h index" in df.columns:
-        df = df.with_columns(pl.col("h index").cast(pl.Int64, strict=False).alias("h index"))
+        ]).drop("_issn")
 
     return df
 
@@ -377,7 +390,7 @@ def load_pci_friendly(src_cfg: dict) -> pl.DataFrame | None:
     df = load_raw_source(src_cfg)
     if df is None or "journal" not in df.columns:
         return None
-    return df.with_columns(pl.lit("PCI friendly").alias("pci partner"))
+    return df
 
 
 def load_apc_dataverse(src_cfg: dict) -> pl.DataFrame | None:
@@ -392,13 +405,6 @@ def load_apc_dataverse(src_cfg: dict) -> pl.DataFrame | None:
         ).drop("apc_provided")
 
     if "apc_euros" in df.columns:
-        df = df.with_columns(
-            pl.col("apc_euros")
-            .cast(pl.Utf8)
-            .map_elements(format_APC, return_dtype=pl.Utf8)
-            .cast(pl.Int64, strict=False)
-            .alias("apc_euros")
-        )
         df = df.filter(pl.col("apc_euros").is_not_null() & (pl.col("apc_euros") > 0))
 
     # Map OA status to business model
@@ -407,7 +413,7 @@ def load_apc_dataverse(src_cfg: dict) -> pl.DataFrame | None:
             pl.col("oa_status").map_elements(
                 lambda v: "Gold OA" if v == "Gold" else ("Hybrid" if v == "Hybrid" else None),
                 return_dtype=pl.Utf8,
-            ).alias("business model")
+            ).alias("business_model")
         ).drop("oa_status")
 
     # Keep last 5 years per journal
@@ -423,15 +429,11 @@ def load_apc_dataverse(src_cfg: dict) -> pl.DataFrame | None:
         agg_exprs.append(pl.col("apc_euros").mean().cast(pl.Int64, strict=False).alias("apc_euros"))
     if "publisher" in df.columns:
         agg_exprs.append(pl.col("publisher").mode().first().alias("publisher"))
-    if "business model" in df.columns:
-        agg_exprs.append(pl.col("business model").mode().first().alias("business model"))
+    if "business_model" in df.columns:
+        agg_exprs.append(pl.col("business_model").mode().first().alias("business_model"))
     if agg_exprs:
         df = df.group_by("journal").agg(agg_exprs)
 
-    if "publisher" in df.columns:
-        df = df.with_columns(
-            pl.col("publisher").map_elements(normalize_publisher, return_dtype=pl.Utf8).alias("publisher")
-        )
     return df
 
 def load_daphnee(src_cfg: dict) -> pl.DataFrame | None:
@@ -439,40 +441,6 @@ def load_daphnee(src_cfg: dict) -> pl.DataFrame | None:
     df = load_raw_source(src_cfg)
     if df is None:
         return None
-
-    if "apc_euros" in df.columns:
-        df = df.with_columns(
-            pl.col("apc_euros")
-            .cast(pl.Utf8)
-            .map_elements(format_APC, return_dtype=pl.Utf8)
-            .cast(pl.Int64, strict=False)
-            .alias("apc_euros")
-        )
-
-    if "pci partner" in df.columns:
-        df = df.with_columns(
-            pl.col("pci partner").map_elements(
-                lambda v: "PCI friendly" if "pci" in str(v).lower() else None,
-                return_dtype=pl.Utf8,
-            ).alias("pci partner")
-        )
-
-    if "website" in df.columns:
-        df = df.with_columns(
-            pl.col("website").map_elements(format_url, return_dtype=pl.Utf8).alias("website")
-        )
-    if "publisher" in df.columns:
-        df = df.with_columns(
-            pl.col("publisher").map_elements(normalize_publisher, return_dtype=pl.Utf8).alias("publisher")
-        )
-    if "institution" in df.columns:
-        df = df.with_columns(
-            pl.col("institution").map_elements(normalize_institution, return_dtype=pl.Utf8).alias("institution")
-        )
-    if "scimago rank" in df.columns:
-        df = df.with_columns(
-            pl.col("scimago rank").cast(pl.Float64, strict=False).alias("scimago rank")
-        )
 
     return df
 
@@ -1187,10 +1155,6 @@ def main() -> int:
         if df is None or df.height == 0:
             print(f"[build]   No data for {src_name}")
             continue
-
-        # Loaders emit "business model" (space); canonical field is business_model
-        if "business model" in df.columns:
-            df = df.rename({"business model": "business_model"})
 
         print(f"[build]   {df.height} rows")
         fields_to_enrich = fields_by_source.get(src_name, [])

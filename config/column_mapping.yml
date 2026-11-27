@@ -178,8 +178,11 @@ sources:
     columns:
       "journal_full_title":   journal
       "euro":                 apc_euros
+      "publisher":             publisher
       "issn_print":           issn_p
       "issn_electronic":      issn_e
+      "issn_l":                issn_l
+      "period":                period
       "is_hybrid":            is_hybrid
 
   # Scimago columns: %Female, Areas, Categories, Citable Docs. (3years), Citations /
@@ -196,11 +199,18 @@ sources:
     issn_type_file: data/data_raw/scimago/ISSN_type.csv.gz
     columns:
       "Title":                  journal
+      "Publisher":               publisher
+      "Country":                 country
       "SJR":                    scimago rank
       "SJR Best Quartile":      quartile
+      "H index":                 h_index
       "Areas":                  field
-      "Open Access":            open access
-      "Open Access Diamond":    open access diamond
+      # Temporary input: Scimago may list several untyped ISSNs in one cell.
+      # The loader uses the ISSN type cache to split them into e/p/linking ISSNs.
+      "Issn":                    _issn
+      # Temporary flags used to derive business_model; Diamond OA takes priority.
+      "Open Access":            _open_access
+      "Open Access Diamond":    _open_access_diamond
 
   # PCI Friendly columns: Economic model, Instructions to PCI authors interested to
   # submit, Journal, Policy towards PCI recommended articles, Publisher (For-profit
@@ -211,6 +221,8 @@ sources:
     file: data/data_raw/pci_friendly/PCI_friendly.csv.gz
     separator: ","
     encoding: "utf-8"
+    columns:
+      "Journal": journal
     static_fields:
       pci_partner: "PCI friendly"
 
@@ -225,8 +237,12 @@ sources:
     separator: "\t"
     encoding: "utf8-lossy"
     columns:
+      "Journal":        journal
+      "Publisher":      publisher
       "APC_EUR":        apc_euros
       "OA_status":      oa_status
+      "APC_provided":   apc_provided
+      "APC_year":       apc_year
 
 
   # Daphnee columns: APC €uros, Business model, Field, Institution, Institution type,
@@ -238,10 +254,24 @@ sources:
     separator: ","
     encoding: "utf-8"
     columns:
+      "Journal":              journal
+      "Publisher":            publisher
+      "Institution":          institution
+      "Institution type":     institution_type
+      "Website":              website
+      "Field":                field
+      "PCI partner":          pci_partner
       "APC €uros":            apc_euros
-      "Publisher type":       publisher_type
+      "Scimago Rank":         scimago rank
+      "Publisher type":
+        target: publisher_type
+        value_replacements:
+          "for-profit": "For-profit"
+          "non-profit": "Non-profit"
+          "university press": "University Press"
+          "predatory for-profit": "Predatory For-profit"
       "Business model":
-        target: business model
+        target: business_model
         value_replacements:
           "diamond_oa": "Diamond OA"
           "subscribe_to_open": "S2O"

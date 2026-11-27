@@ -32,8 +32,8 @@ def config():
         "keep_columns": [
             "journal", "publisher", "country", "institution", "website",
             "apc_euros", "issn_p", "issn_e", "field", "scimago rank",
-            "quartile", "h_index", "publisher type", "business model",
-            "pci partner",
+            "quartile", "h_index", "publisher_type", "business_model",
+            "pci_partner",
         ],
         "sources": {
             "doaj": {
@@ -80,10 +80,11 @@ def config():
                     "sjr best quartile": {"target": "quartile"},
                     "h index": {"target": "h_index"},
                     "country": {"target": "country"},
+                    "publisher": {"target": "publisher"},
                     "categories": {"target": "field"},
-                    "open access": {"target": "open access"},
-                    "open access diamond": {"target": "open access diamond"},
-                    "issn": {"target": "issn"},
+                    "open access": {"target": "_open_access"},
+                    "open access diamond": {"target": "_open_access_diamond"},
+                    "issn": {"target": "_issn"},
                 },
             },
             "pci_friendly": {
@@ -94,6 +95,7 @@ def config():
                 "columns": {
                     "journal": {"target": "journal"},
                 },
+                "static_fields": {"pci_partner": "PCI friendly"},
             },
             "apc_dataverse": {
                 "enabled": True,
@@ -119,8 +121,13 @@ def config():
                     "publisher": {"target": "publisher"},
                     "institution": {"target": "institution"},
                     "website": {"target": "website"},
+                    "institution type": {"target": "institution_type"},
+                    "field": {"target": "field"},
+                    "pci partner": {"target": "pci_partner"},
+                    "scimago rank": {"target": "scimago rank"},
+                    "publisher type": {"target": "publisher_type"},
                     "business model": {
-                        "target": "business model",
+                        "target": "business_model",
                         "value_replacements": {
                             "diamond_oa": "Diamond OA",
                             "subscribe_to_open": "S2O",
@@ -267,11 +274,37 @@ class TestScimago:
     def test_business_model_from_oa_flags(self, config):
         mod = _import_build()
         df = mod.load_scimago(config["sources"]["scimago"])
-        assert "business model" in df.columns
-        values = df["business model"].drop_nulls().to_list()
+        assert "business_model" in df.columns
+        values = df["business_model"].drop_nulls().to_list()
         assert len(values) > 0, "scimago should derive business model from OA flags"
         for v in values:
             assert v in ("Gold OA", "Diamond OA")
+
+    def test_open_access_flags_are_selected_by_column_name(self, tmp_path):
+        mod = _import_build()
+        source_file = tmp_path / "scimago.csv"
+        source_file.write_text(
+            "Open Access Diamond;Title;Open Access\n"
+            "Yes;Diamond Example;No\n"
+            "No;Gold Example;Yes\n"
+            "No;Closed Example;No\n",
+            encoding="utf-8",
+        )
+        df = mod.load_scimago({
+            "file": str(source_file),
+            "separator": ";",
+            "columns": {
+                "title": "journal",
+                "open access": "_open_access",
+                "open access diamond": "_open_access_diamond",
+            },
+        })
+
+        assert dict(zip(df["journal"], df["business_model"])) == {
+            "Diamond Example": "Diamond OA",
+            "Gold Example": "Gold OA",
+            "Closed Example": None,
+        }
 
 
 # ---------------------------------------------------------------------------
@@ -284,12 +317,12 @@ class TestPCIFriendly:
         df = mod.load_pci_friendly(config["sources"]["pci_friendly"])
         assert df is not None
         assert "journal" in df.columns
-        assert "pci partner" in df.columns
+        assert "pci_partner" in df.columns
 
     def test_pci_partner_value(self, config):
         mod = _import_build()
         df = mod.load_pci_friendly(config["sources"]["pci_friendly"])
-        for v in df["pci partner"].to_list():
+        for v in df["pci_partner"].to_list():
             assert v == "PCI friendly"
 
 
@@ -305,7 +338,7 @@ class TestAPCDataverse:
         assert "journal" in df.columns
         assert "publisher" in df.columns
         assert "apc_euros" in df.columns
-        assert "business model" in df.columns
+        assert "business_model" in df.columns
 
     def test_apc_provided_filter(self, config):
         mod = _import_build()
@@ -317,6 +350,30 @@ class TestAPCDataverse:
         df = mod.load_apc_dataverse(config["sources"]["apc_dataverse"])
         journals = df["journal"].to_list()
         assert len(journals) == len(set(journals))
+
+    def test_apc_provided_filter_uses_column_name(self, tmp_path):
+        mod = _import_build()
+        source_file = tmp_path / "dataverse.tsv"
+        source_file.write_text(
+            "OA_status\tJournal\tAPC_year\tAPC_provided\tAPC_EUR\tPublisher\n"
+            "Gold\tIncluded Journal\t2025\tyes\t1000\tElsevier\n"
+            "Gold\tExcluded Journal\t2025\tno\t2000\tElsevier\n",
+            encoding="utf-8",
+        )
+        df = mod.load_apc_dataverse({
+            "file": str(source_file),
+            "separator": "\t",
+            "columns": {
+                "oa_status": "oa_status",
+                "journal": "journal",
+                "apc_year": "apc_year",
+                "apc_provided": "apc_provided",
+                "apc_eur": "apc_euros",
+                "publisher": "publisher",
+            },
+        })
+
+        assert df["journal"].to_list() == ["Included Journal"]
 
 
 # ---------------------------------------------------------------------------
@@ -332,23 +389,23 @@ class TestDaphnee:
         assert "publisher" in df.columns
         assert "institution" in df.columns
         assert "website" in df.columns
-        assert "publisher type" in df.columns
-        assert "business model" in df.columns
+        assert "publisher_type" in df.columns
+        assert "business_model" in df.columns
         assert "apc_euros" in df.columns
         assert "scimago rank" in df.columns
-        assert "pci partner" in df.columns
+        assert "pci_partner" in df.columns
 
     def test_business_model_replacement(self, config):
         mod = _import_build()
         df = mod.load_daphnee(config["sources"]["daphnee"])
-        for v in df["business model"].to_list():
+        for v in df["business_model"].to_list():
             if v is not None:
                 assert v in ("Diamond OA", "S2O", "Hybrid", "Gold OA", "Subscription", None)
 
     def test_pci_partner_normalization(self, config):
         mod = _import_build()
         df = mod.load_daphnee(config["sources"]["daphnee"])
-        for v in df["pci partner"].to_list():
+        for v in df["pci_partner"].to_list():
             assert v in ("PCI friendly", None)
 
     def test_url_normalization(self, config):

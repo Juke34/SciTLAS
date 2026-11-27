@@ -171,6 +171,13 @@ Each external source is described by a block with:
 - `separator` / `encoding` — CSV options
 - `columns` — mapping of source column names → canonical names
 
+Column matching is case-insensitive. Only columns listed in `columns` are loaded;
+source transforms therefore use named, mapped columns rather than relying on CSV
+column positions. Shared fields (APC in euros, ISSNs, publisher, country,
+institution, website, and Scimago rank) are parsed and normalized once by the
+common loader. Source-specific rules are limited to data that has different
+meaning or aggregation rules between sources.
+
 Example (OpenAPC):
 
 ```yaml
@@ -186,12 +193,25 @@ openapc:
     "issn_print":         issn_p
     "issn_electronic":    issn_e
     "issn_l":             issn_l
-    "period":             _year
-    "is_hybrid":          _is_hybrid
+    "period":             period
+    "is_hybrid":          is_hybrid
 ```
 
-Private columns (prefixed with `_`) are used internally during transforms and
-are not written to the output.
+Columns mapped to names prefixed with `_` are temporary inputs for source
+transforms, not output fields. For example, Scimago's `Issn` cell can contain
+multiple comma-separated ISSNs without indicating which is print, electronic,
+or linking. The builder keeps it temporarily as `_issn`, uses the ISSN type
+cache to create `issn_p`, `issn_e`, and `issn_l`, then drops `_issn`. Likewise,
+the temporary Scimago open-access flags are combined into `business_model`.
+
+The three classification fields shown near the top of the journal table are
+derived from these source columns:
+
+| Output field | Source columns |
+|--------------|----------------|
+| `publisher_type` | Daphnee `Publisher type`; publisher classification CSV `publisher_type` (added as a manual value) |
+| `business_model` | OpenAPC `is_hybrid`; Scimago `Open Access` and `Open Access Diamond`; Dataverse `OA_status`; Daphnee `Business model` |
+| `institution_type` | Daphnee `Institution type` |
 
 ### Key Scripts
 
