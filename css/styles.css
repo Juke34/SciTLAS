@@ -1062,6 +1062,21 @@ p.modal-trigger:after {
     overflow: visible;
 }
 
+#journalTable_wrapper table.dataTable thead div.dt-column-header {
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+}
+
+#journalTable_wrapper table.dataTable thead span.dt-column-title {
+    flex-grow: 0;
+    text-align: center;
+}
+
+#journalTable_wrapper table.dataTable thead span.dtcc {
+    justify-content: center;
+}
+
 /* Custom tippy.js theme styling */
 
 .tippy-box[data-theme~='light-border'] {
