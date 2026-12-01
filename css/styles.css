@@ -487,6 +487,21 @@ table.dataTable tr.university-press-row:hover {
     margin: 15px 0;
 }
 
+.download-format {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+}
+
+.download-format select {
+    padding: 8px;
+    border: 1px solid #e2e8f0;
+    border-radius: 6px;
+    background-color: #f8fafc;
+    color: #2d3748;
+}
+
 #journalTable_wrapper .top-row {
     display: flex;
     flex-wrap: wrap;

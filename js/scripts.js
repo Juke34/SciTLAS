@@ -1483,9 +1483,18 @@ $(document).ready(function () {
                     fixedHeader: window.innerWidth > FIXEDHEADER_BREAKPOINT,
                     buttons: [
                         {
+                            html: '<label class="download-format">Format <select id="downloadFormat"><option value="tsv">TSV</option><option value="csv">CSV</option></select></label>'
+                        },
+                        {
                             extend: 'csvHtml5',
-                            text: '<i class="fas fa-download"></i> Download CSV',
+                            text: '<i class="fas fa-download"></i> Download',
                             title: 'WhereToPublish',
+                            action: function (e, dt, node, config, callback) {
+                                const format = document.getElementById('downloadFormat').value;
+                                config.extension = '.' + format;
+                                config.fieldSeparator = format === 'tsv' ? '\t' : ',';
+                                $.fn.dataTable.ext.buttons.csvHtml5.action.call(this, e, dt, node, config, callback);
+                            },
                             exportOptions: {
                                 columns: ':visible'
                             }
