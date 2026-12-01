@@ -833,6 +833,10 @@ table.dataTable tr.university-press-row:hover {
     transform: translateY(0);
 }
 
+#contributeModal .modal-content {
+    box-sizing: border-box;
+}
+
 .close-modal {
     position: absolute;
     top: 15px;
