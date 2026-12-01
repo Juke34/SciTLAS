@@ -309,8 +309,8 @@ function renderHeaders(headers) {
         const colDef = COLUMN_DEFS[index];
         if (colDef) {
             const $icon = $('<span>').attr('tabindex', '0').text(headerText);
-            if (index === 11) {
-                const $infoIcon = $('<button>').addClass('modal-trigger info-badge').attr('data-modal', 'impactFactorModal').attr('type', 'button').text('i');
+            if (FIELD_MAP[index] === 'h_index') {
+                const $infoIcon = $('<button>').addClass('modal-trigger info-badge').attr('data-modal', 'hIndexModal').attr('aria-label', 'About the journal H-index').attr('type', 'button').text('i');
                 $icon.append($infoIcon);
             }
             $th.append($icon);
@@ -1507,6 +1507,9 @@ $(document).ready(function () {
                                 return {
                                     extend: 'columnVisibility',
                                     columns: index,
+                                    columnText: function (dt, columnIndex) {
+                                        return allHeadersText[columnIndex];
+                                    },
                                     enabled: !mandatory,
                                     ...(mandatory ? {attr: {'aria-disabled': 'true', title: 'This column is always visible'}} : {})
                                 };
