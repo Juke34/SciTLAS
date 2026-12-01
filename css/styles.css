@@ -21,7 +21,10 @@ body {
 
 .theme-controls {
     display: flex;
+    flex-wrap: wrap;
+    align-items: center;
     justify-content: flex-end;
+    gap: 12px;
 }
 
 .theme-toggle {
@@ -841,6 +844,17 @@ table.dataTable tr.university-press-row:hover {
     transition: color 0.2s ease;
 }
 
+button.close-modal {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    line-height: 1;
+}
+
+.modal pre {
+    overflow-x: auto;
+}
+
 .close-modal:hover {
     color: #2d3748;
 }
@@ -1370,6 +1384,10 @@ body {
     margin-top: 8px;
     color: #405f65;
     font-size: 0.82rem;
+}
+
+.repository-link {
+    margin-top: 0;
 }
 
 .contribute-link:focus-visible {

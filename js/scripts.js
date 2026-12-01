@@ -682,7 +682,7 @@ $(document).ready(function () {
 
     function buildZeroRecordsMessage() {
         const url = document.querySelector('.contribute-link').href;
-        const contributeLink = '<a href="' + escapeHtml(url) + '" target="_blank" rel="noopener noreferrer">contribute to the database</a>';
+        const contributeLink = '<a href="' + escapeHtml(url) + '" class="modal-trigger" data-modal="contributeModal">contribute to the database</a>';
         const label = currentDatasetLabel || 'current dataset';
         return 'No matching journals found.<br> Try adjusting your filters or <br>' + contributeLink + '.';
     }
@@ -1851,15 +1851,22 @@ $(document).ready(function () {
 
     // Modal functionality
     const closeModalButton = $('.close-modal');
+    let modalOpener = null;
 
     function openModal(modal) {
+        modalOpener = document.activeElement;
         modal.addClass('show');
         $('body').css('overflow', 'hidden');
+        if (modal.attr('role') === 'dialog') {
+            modal.find('.close-modal').first().trigger('focus');
+        }
     }
 
     function closeModal() {
         $('.modal').removeClass('show');
         $('body').css('overflow', '');
+        if (modalOpener) modalOpener.focus();
+        modalOpener = null;
     }
 
     $(document).on('click', '.modal-trigger', function (e) {
@@ -1868,6 +1875,7 @@ $(document).ready(function () {
         if (modalId) {
             const modal = $('#' + modalId);
             if (modal.length) {
+                e.preventDefault();
                 openModal(modal);
             }
         }
@@ -1881,6 +1889,20 @@ $(document).ready(function () {
     });
     $(document).on('keydown', function (event) {
         if (event.key === 'Escape' && $('.modal.show').length) closeModal();
+        if (event.key === 'Tab') {
+            const dialog = $('.modal.show[role="dialog"]');
+            if (!dialog.length) return;
+            const focusable = dialog.find('a[href], button:not([disabled])');
+            const first = focusable.first()[0];
+            const last = focusable.last()[0];
+            if (event.shiftKey && document.activeElement === first) {
+                event.preventDefault();
+                last.focus();
+            } else if (!event.shiftKey && document.activeElement === last) {
+                event.preventDefault();
+                first.focus();
+            }
+        }
     });
 
     $('#copyBox').on('click', function () {
