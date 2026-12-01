@@ -681,7 +681,8 @@ $(document).ready(function () {
     }
 
     function buildZeroRecordsMessage() {
-        const contributeLink = '<a href="https://forge.ird.fr/mivegec/tools/wheretopublish" target="_blank" rel="noopener noreferrer">contribute to the database</a>';
+        const url = document.querySelector('.contribute-link').href;
+        const contributeLink = '<a href="' + escapeHtml(url) + '" target="_blank" rel="noopener noreferrer">contribute to the database</a>';
         const label = currentDatasetLabel || 'current dataset';
         return 'No matching journals found.<br> Try adjusting your filters or <br>' + contributeLink + '.';
     }

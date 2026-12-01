@@ -1,0 +1,15 @@
+image: python:3.12-slim
+
+pages:
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+  script:
+    - python -m pip install 'PyYAML>=6,<7'
+    - python scripts/convert_yml_to_json.py data/db.yml
+    - mkdir -p public/data
+    - cp index.html favicon.ico favicon.svg public/
+    - cp -R css js img vendor public/
+    - cp data/db.json public/data/
+  artifacts:
+    paths:
+      - public

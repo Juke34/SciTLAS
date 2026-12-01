@@ -5,7 +5,9 @@
 # pixi environments
 .pixi
 node_modules/
-data
+/data/*
+!/data/db.yml
+/public/
 !.pixi/config.toml
 pixi.lock
 .vscode

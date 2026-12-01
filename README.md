@@ -17,6 +17,39 @@ Use **Download** to export the visible columns in TSV or CSV format.
 The **Show/Hide more columns** menu lists all columns; mandatory columns remain
 visible and cannot be unchecked.
 
+## Contributing
+
+Corrections and additions to existing journals are welcome:
+
+1. Fork the repository or create a branch, and open [`data/db.yml`](data/db.yml).
+   Find the journal under `journals`, checking its name and ISSN.
+2. Add a `manual` value under the relevant field, or edit the existing `manual`
+   entry. If the field is missing, add it; keep the other sources unchanged.
+   For example:
+
+   ```yaml
+   - journal:
+       doaj: Example Journal
+     apc_euros:
+       doaj: 3000
+       manual: {value: 2950, date: "2026-12-01"}
+   ```
+
+   Use the date of your correction and the field names listed in
+   [`config/column_mapping.yml`](config/column_mapping.yml). Manual values for
+   existing source journals are preserved when the dataset is rebuilt.
+3. Open a pull request (called a merge request on the project forge), explain
+   the change, and link to evidence such as the journal's official website so
+   others can review it openly.
+
+Only the YAML needs to be changed for review. After a merge to the default
+branch, GitHub Actions and GitLab CI generate the website and
+deploy the site with Pages.
+
+The build only preserves manual values for journals found in the configured
+sources. To suggest a journal that is not already in the YAML, open an issue
+with its name, ISSN and supporting source rather than adding a standalone entry.
+
 ---
 ## Developer Documentation
 
@@ -26,6 +59,13 @@ visible and cannot be unchecked.
 - **Libraries**: [DataTables](https://datatables.net/) with extensions (responsive, buttons, column visibility, fixed header)
 - **Data Processing**: Python 3 with [Polars](https://pola.rs/)
 - **Hosting**: Git Pages
+
+### Deployment
+
+The GitHub Actions and GitLab CI Pages pipelines build the site from the default
+branch. Enable GitHub Pages with **GitHub Actions** as its source, or enable
+GitLab Pages with an available runner, as appropriate for the repository.
+Generated JSON is included in the deployed site, not committed to Git.
 
 ### Project Structure
 
@@ -66,7 +106,7 @@ python3 scripts/download_external_data.py --config config/data_resources.yml
 **Step 2** reads:
 - `data_raw/<source>/*.csv` — hand-curated base journal lists (one file per field)
 - each external source file via the column mappings in `config/column_mapping.yml`
-- manual overrides from the existing `journals.yml`
+- manual overrides from the existing `data/db.yml`
 
 ```bash
 # Step 2 — build master dataset
@@ -79,52 +119,24 @@ It produces two output files:
 | File | Purpose |
 |------|---------|
 | `data/db.yml` | Master multi-source dataset — editable (manual values live here) |
-| `data/db.json` | Same content, read by the frontend |
+| `data/db.json` / `data/db.json.gz` | Same content, read by the frontend |
 
 
 ### Output Structure (`db.yml`)
 
-Each journal entry groups values by source for every field that has multi-source data:
+Each journal entry groups values by source:
 
 ```yaml
-- journal: "Nature"
-  fields: ["Generalist"]
-  publisher_type: "For-profit"
-
-  apc_euros:
-    doaj: 11690
-    openapc: 9800
-    manual: {value: 9500, date: "2026-01-15"}   # ← community-edited value
-
-  publisher:
-    doaj: "Springer Nature"
-    scimago: "Springer Nature"
-
-  scimago_rank:
-    scimago: 15.2
-
-  quartile:
-    scimago: "Q1 (Biology; Medicine)"
-```
-
-### Adding a value Manually
-
-To correct or override a value for a specific journal, open `data/db.yml`,
-find the journal entry, and add a `manual` key under the relevant field:
-
-```yaml
-- journal: "Journal of Ecology"
+journals:
+- journal:
+    doaj: "Example Journal"
   apc_euros:
     doaj: 3000
-    openapc: 2800
-    manual: {value: 2950, date: "2026-07-09"}   # add this line
+    manual: {value: 2950, date: "2026-12-01"}
 ```
 
-The `date` records when the correction was made.
-On the next run of `build_dataset.py`, all automatic values (`doaj`, `openapc`, …) are
-refreshed from the latest raw data, while every `manual` entry is **preserved unchanged**.
-
-To remove a manual override, simply delete the `manual` line and re-run the script.
+See [Contributing](#contributing) for editing and reviewing manual values.
+To remove an override, delete its `manual` entry and regenerate the JSON.
 
 ### Populating Manual Values in Bulk (`scripts/populate_manual.py`)
 

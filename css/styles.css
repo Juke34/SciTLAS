@@ -1350,6 +1350,18 @@ body {
     text-align: left;
 }
 
+.contribute-link {
+    display: inline-block;
+    margin-top: 8px;
+    color: #405f65;
+    font-size: 0.82rem;
+}
+
+.contribute-link:focus-visible {
+    outline: 2px solid #4d7882;
+    outline-offset: 2px;
+}
+
 .theme-toggle {
     border-color: #c9d0ca;
     border-radius: 3px;
@@ -1609,6 +1621,10 @@ html.dark .container {
 
 html.dark .masthead h1 {
     color: #ecf1ed;
+}
+
+html.dark .contribute-link {
+    color: #b6d2d1;
 }
 
 html.dark .eyebrow,
