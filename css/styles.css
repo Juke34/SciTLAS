@@ -551,6 +551,10 @@ table.dataTable tr.university-press-row:hover {
     color: #ffffff;
 }
 
+div.dt-button-collection .buttons-columnVisibility.dt-button-active::after {
+    content: "\2713";
+}
+
 /* Data source filter buttons styles */
 
 #dataSourceFilters {
