@@ -72,7 +72,7 @@ def query_issn_portal(issn):
         url,
         headers={
             "Accept": "application/ld+json",
-            "User-Agent": "WhereToPublish/1.0 (mailto:contact@wheretopublish.github.io)",
+            "User-Agent": "SciTLAS/1.0",
         },
     )
     # urllib.error.URLError (timeout, connection reset, DNS failure) has no non-try/except solution.

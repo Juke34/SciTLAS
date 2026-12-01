@@ -200,6 +200,7 @@ table.dataTable tr.non-profit-row {
 
 /* Ensure hover effect still works with colored rows */
 
+table.dataTable tr.predatory-for-profit-row:hover,
 table.dataTable tr.for-profit-row:hover,
 table.dataTable tr.non-profit-row:hover,
 table.dataTable tr.university-press-row:hover {
@@ -399,7 +400,7 @@ table.dataTable tr.university-press-row:hover {
 .data-source-button,
 .profit-status-button,
 .business-model-button,
-#journalTable_wrapper .buttons-html5,
+#journalTable_wrapper .buttons-download,
 #journalTable_wrapper .buttons-colvis {
     display: inline-flex;
     align-items: center;
@@ -423,8 +424,8 @@ table.dataTable tr.university-press-row:hover {
 .data-source-button:hover,
 .profit-status-button:hover,
 .business-model-button:hover,
-#journalTable_wrapper .buttons-html5:hover,
-#journalTable_wrapper .buttons-html5:focus-visible,
+#journalTable_wrapper .buttons-download:hover,
+#journalTable_wrapper .buttons-download:focus-visible,
 #journalTable_wrapper .buttons-colvis:hover,
 #journalTable_wrapper .buttons-colvis:focus-visible {
     filter: brightness(0.9);
@@ -505,21 +506,6 @@ table.dataTable tr.university-press-row:hover {
     gap: 8px;
     justify-content: center;
     margin: 15px 0;
-}
-
-.download-format {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 13px;
-}
-
-.download-format select {
-    padding: 8px;
-    border: 1px solid #e2e8f0;
-    border-radius: 6px;
-    background-color: #f8fafc;
-    color: #2d3748;
 }
 
 #journalTable_wrapper .top-row {
@@ -1208,9 +1194,8 @@ html.dark .theme-toggle,
 html.dark .data-source-button:not(.active):not(.partial-active),
 html.dark .profit-status-button:not(.active),
 html.dark .business-model-button:not(.active),
-html.dark #journalTable_wrapper .buttons-html5,
-html.dark #journalTable_wrapper .buttons-colvis,
-html.dark .download-format select {
+html.dark #journalTable_wrapper .buttons-download,
+html.dark #journalTable_wrapper .buttons-colvis {
     background: #293d51 !important;
     border-color: #526a81;
     color: #edf4fc;
@@ -1225,30 +1210,6 @@ html.dark .dt-button--reset {
     background: #293d51 !important;
     border-color: #526a81 !important;
     color: #edf4fc !important;
-}
-
-html.dark #nonProfitPublishers:not(.active) {
-    background: #245142 !important;
-}
-
-html.dark #universityPressPublishers:not(.active) {
-    background: #24536a !important;
-}
-
-html.dark #forProfitPublishers:not(.active),
-html.dark #predatoryForProfitPublishers:not(.active) {
-    background: #673947 !important;
-}
-
-html.dark #goldOABusinessModel:not(.active) {
-    background: #62552b !important;
-}
-
-html.dark #diamondOABusinessModel:not(.active),
-html.dark #hybridBusinessModel:not(.active),
-html.dark #subscriptionBusinessModel:not(.active),
-html.dark #s2oBusinessModel:not(.active) {
-    background: #39466a !important;
 }
 
 html.dark table.dataTable th,
@@ -1267,16 +1228,20 @@ html.dark table.dataTable tbody tr:nth-child(even) {
 
 html.dark table.dataTable tbody tr.for-profit-row,
 html.dark table.dataTable tbody tr.for-profit-society-run-row {
-    background-color: #482b36;
+    background-color: var(--publisher-for-profit);
+}
+
+html.dark table.dataTable tbody tr.predatory-for-profit-row {
+    background-color: var(--publisher-predatory);
 }
 
 html.dark table.dataTable tbody tr.university-press-row,
 html.dark table.dataTable tbody tr.university-press-society-run-row {
-    background-color: #1e4051;
+    background-color: var(--publisher-university-press);
 }
 
 html.dark table.dataTable tbody tr.non-profit-row {
-    background-color: #1d4037;
+    background-color: var(--publisher-non-profit);
 }
 
 html.dark table.dataTable tbody tr:hover {
@@ -1323,4 +1288,418 @@ html.dark div.dtcc-dropdown div.dtcc-list button.dtcc-button:not(.dtcc-button_ac
 
 html.dark div.dtcc-dropdown div.dtcc-list button.dtcc-button:not(.dtcc-button_active):hover {
     background: #36506b !important;
+}
+
+/* Editorial layout */
+:root {
+    --publisher-for-profit: #f1e4d1;
+    --publisher-predatory: #edb6b6;
+    --publisher-university-press: #d6e9eb;
+    --publisher-non-profit: #dbead6;
+}
+
+body {
+    background: #f7f6f1;
+    color: #242d30;
+}
+
+.container {
+    width: 100%;
+    max-width: 1500px;
+    box-sizing: border-box;
+    padding: 28px 40px;
+    background: transparent;
+    border-radius: 0;
+    box-shadow: none;
+}
+
+.masthead {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 20px;
+    padding-bottom: 20px;
+}
+
+.masthead h1 {
+    font-family: Georgia, serif;
+    font-size: 2.4rem;
+    font-weight: 400;
+    letter-spacing: -0.035em;
+    line-height: 1.1;
+    text-align: left;
+    color: #25383e;
+}
+
+.eyebrow,
+.section-label {
+    margin: 0 0 8px;
+    color: #5b6d70;
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    line-height: 1.4;
+    text-transform: uppercase;
+}
+
+#intro-p {
+    margin: 7px 0 0;
+    padding: 0;
+    color: #637173;
+    font-size: 0.95rem;
+    text-align: left;
+}
+
+.theme-toggle {
+    border-color: #c9d0ca;
+    border-radius: 3px;
+    background: transparent;
+    color: #40545a;
+    font-size: 0.82rem;
+}
+
+.table-search {
+    padding: 18px 0;
+    border-top: 1px solid #cfd6d0;
+    border-bottom: 1px solid #cfd6d0;
+}
+
+.table-search .dt-search {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+}
+
+.table-search label {
+    color: #40545a;
+    font-size: 0.8rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.table-search input.dt-input {
+    flex: 1;
+    min-width: 0;
+    max-width: 650px;
+    padding: 9px 12px;
+    border: 1px solid #b9c6c2;
+    border-radius: 3px;
+    background: #fff;
+    color: #25383e;
+    font: inherit;
+}
+
+.table-search input.dt-input:focus {
+    outline: 2px solid #4d7882;
+    outline-offset: 2px;
+}
+
+.source-section {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 8px 18px;
+    padding: 16px 0 12px;
+}
+
+.source-section .section-label {
+    margin: 0;
+}
+
+#valueModeToggle {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.data-source-button,
+.profit-status-button,
+.business-model-button {
+    width: auto;
+    margin: 0;
+    padding: 5px 9px;
+    border: 1px solid #ccd5d0;
+    border-radius: 3px;
+    background: transparent;
+    color: #40545a;
+    box-shadow: none;
+    font-size: 0.8rem;
+    font-weight: 400;
+}
+
+#nonProfitPublishers:not(.active) {
+    background: var(--publisher-non-profit);
+}
+
+#universityPressPublishers:not(.active) {
+    background: var(--publisher-university-press);
+}
+
+#forProfitPublishers:not(.active) {
+    background: var(--publisher-for-profit);
+}
+
+#predatoryForProfitPublishers:not(.active) {
+    background: var(--publisher-predatory);
+}
+
+.data-source-button.active,
+.profit-status-button.active,
+.business-model-button.active {
+    background: #345b65 !important;
+    border-color: #345b65 !important;
+    color: #fff !important;
+    box-shadow: none;
+}
+
+.data-source-button.partial-active,
+.data-source-button.partial-active:hover {
+    background: #8a653d !important;
+    border-color: #8a653d !important;
+    box-shadow: none;
+}
+
+.data-source-button:hover,
+.profit-status-button:hover,
+.business-model-button:hover {
+    box-shadow: none;
+}
+
+.filters-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr minmax(240px, 0.85fr);
+    gap: 28px;
+    margin: 0;
+    padding: 18px 0 20px;
+    border-top: 1px solid #d9dfd9;
+    border-bottom: 1px solid #cfd6d0;
+}
+
+.filters-column {
+    min-width: 0;
+    max-width: none;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+}
+
+#profitStatusFilters,
+#businessModelFilters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+#apcSliderContainer {
+    text-align: left;
+}
+
+.apc-value-label {
+    margin-bottom: 20px;
+    color: #40545a;
+    font-size: 0.8rem;
+    text-align: left;
+}
+
+#apcHistogram {
+    height: 45px;
+}
+
+.apc-histogram-bar:not(:first-child) .apc-histogram-label {
+    display: none;
+}
+
+.apc-histogram-bar:not(:first-child):hover .apc-histogram-label,
+.apc-histogram-bar:not(:first-child):focus .apc-histogram-label {
+    display: block;
+    z-index: 1;
+    width: auto;
+    padding: 1px 3px;
+    background: #f7f6f1;
+    white-space: nowrap;
+}
+
+html.dark .apc-histogram-bar:not(:first-child):hover .apc-histogram-label,
+html.dark .apc-histogram-bar:not(:first-child):focus .apc-histogram-label {
+    background: #1c2222;
+}
+
+.range-slider {
+    margin: 10px 0;
+}
+
+#journalTable_wrapper .top-row {
+    justify-content: space-between;
+    gap: 8px 16px;
+    margin: 12px 0;
+}
+
+#journalTable_wrapper .dt-buttons {
+    justify-content: flex-start;
+    margin: 0;
+}
+
+@media (min-width: 769px) {
+    #journalTable_wrapper .top-row .dt-buttons {
+        flex: 0 0 100%;
+    }
+}
+
+#journalTable_wrapper .buttons-download,
+#journalTable_wrapper .buttons-colvis {
+    border-radius: 3px;
+    box-shadow: none;
+}
+
+table.dataTable {
+    margin: 0;
+    border-radius: 0;
+    box-shadow: none;
+}
+
+table.dataTable th,
+table.dataTable td {
+    padding: 10px 12px;
+    border-width: 0 0 1px;
+    border-color: #dce1dc;
+}
+
+table.dataTable th {
+    background: #34545e;
+}
+
+table.dataTable tr:nth-child(even) {
+    background: #f0f2ed;
+}
+
+table.dataTable tr.for-profit-row,
+table.dataTable tr.for-profit-society-run-row {
+    background: var(--publisher-for-profit);
+}
+
+table.dataTable tr.predatory-for-profit-row {
+    background: var(--publisher-predatory);
+}
+
+table.dataTable tr.university-press-row,
+table.dataTable tr.university-press-society-run-row {
+    background: var(--publisher-university-press);
+}
+
+table.dataTable tr.non-profit-row {
+    background: var(--publisher-non-profit);
+}
+
+html.dark {
+    --publisher-for-profit: #433a30;
+    --publisher-predatory: #703439;
+    --publisher-university-press: #1e4051;
+    --publisher-non-profit: #1d4037;
+}
+
+html.dark body {
+    background: #1c2222;
+}
+
+html.dark .container {
+    background: transparent;
+}
+
+html.dark .masthead h1 {
+    color: #ecf1ed;
+}
+
+html.dark .eyebrow,
+html.dark .section-label,
+html.dark #intro-p,
+html.dark .table-search label {
+    color: #b6c8c3;
+}
+
+html.dark .table-search,
+html.dark .filters-row {
+    border-color: #465450;
+}
+
+html.dark .table-search input.dt-input {
+    background: #293330;
+    border-color: #647a72;
+    color: #edf4ef;
+}
+
+html.dark .filters-column {
+    background: transparent;
+}
+
+html.dark .data-source-button:not(.active):not(.partial-active),
+html.dark .profit-status-button:not(.active),
+html.dark .business-model-button:not(.active) {
+    background: transparent !important;
+    border-color: #52645d;
+    color: #d7e4dc;
+}
+
+html.dark #nonProfitPublishers:not(.active) {
+    background: var(--publisher-non-profit) !important;
+}
+
+html.dark #universityPressPublishers:not(.active) {
+    background: var(--publisher-university-press) !important;
+}
+
+html.dark #forProfitPublishers:not(.active) {
+    background: var(--publisher-for-profit) !important;
+}
+
+html.dark #predatoryForProfitPublishers:not(.active) {
+    background: var(--publisher-predatory) !important;
+}
+
+html.dark .data-source-button.active,
+html.dark .profit-status-button.active,
+html.dark .business-model-button.active {
+    background: #416f74 !important;
+    border-color: #416f74 !important;
+}
+
+@media (max-width: 900px) {
+    .filters-row {
+        grid-template-columns: 1fr 1fr;
+    }
+
+    .filters-column:last-child {
+        grid-column: 1 / -1;
+        max-width: 450px;
+    }
+}
+
+@media (max-width: 600px) {
+    .container {
+        padding: 20px 16px;
+    }
+
+    .masthead h1 {
+        font-size: 2rem;
+    }
+
+    .filters-row {
+        grid-template-columns: 1fr;
+        gap: 20px;
+    }
+
+    .filters-column:last-child {
+        grid-column: auto;
+    }
+
+    .table-search .dt-search {
+        align-items: stretch;
+        flex-direction: column;
+        gap: 6px;
+    }
+
+    #journalTable_wrapper .top-row {
+        justify-content: flex-start;
+    }
 }

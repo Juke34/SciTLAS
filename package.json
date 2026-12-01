@@ -1,7 +1,7 @@
 {
-  "name": "wheretopublish",
+  "name": "scitlas",
   "version": "1.0.0",
-  "description": "Interactive Where to Publish? website dependencies",
+  "description": "Interactive SciTLAS website dependencies",
   "private": true,
   "scripts": {
     "build:minified": "mkdir -p vendor && cp node_modules/jquery/dist/jquery.min.js vendor/ && cp node_modules/datatables.net/js/dataTables.min.js vendor/ && cp node_modules/datatables.net-responsive/js/dataTables.responsive.min.js vendor/ && cp node_modules/datatables.net-buttons/js/dataTables.buttons.min.js vendor/ && cp node_modules/datatables.net-buttons/js/buttons.html5.min.js vendor/ && cp node_modules/datatables.net-buttons/js/buttons.colVis.min.js vendor/ && cp node_modules/datatables.net-fixedheader/js/dataTables.fixedHeader.min.js vendor/ && cp node_modules/datatables.net-fixedcolumns/js/dataTables.fixedColumns.min.js vendor/ && cp node_modules/datatables.net-searchpanes/js/dataTables.searchPanes.min.js vendor/ && cp node_modules/datatables.net-staterestore/js/dataTables.stateRestore.min.js vendor/ && cp node_modules/datatables.net-columncontrol/js/dataTables.columnControl.min.js vendor/ && cp node_modules/datatables.net-scroller/js/dataTables.scroller.min.js vendor/ && cp node_modules/datatables.net-dt/css/dataTables.dataTables.min.css vendor/ && cp node_modules/datatables.net-responsive-dt/css/responsive.dataTables.min.css vendor/ && cp node_modules/datatables.net-buttons-dt/css/buttons.dataTables.min.css vendor/ && cp node_modules/datatables.net-fixedheader-dt/css/fixedHeader.dataTables.min.css vendor/ && cp node_modules/datatables.net-fixedcolumns-dt/css/fixedColumns.dataTables.min.css vendor/ && cp node_modules/datatables.net-searchpanes-dt/css/searchPanes.dataTables.min.css vendor/ && cp node_modules/datatables.net-staterestore-dt/css/stateRestore.dataTables.min.css vendor/ && cp node_modules/datatables.net-columncontrol-dt/css/columnControl.dataTables.min.css vendor/ && cp node_modules/datatables.net-scroller-dt/css/scroller.dataTables.min.css vendor/ && cp node_modules/@popperjs/core/dist/umd/popper.min.js vendor/ && cp node_modules/tippy.js/dist/tippy-bundle.umd.min.js vendor/ && cp node_modules/tippy.js/dist/tippy.css vendor/",
@@ -15,16 +15,16 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/WhereToPublish/WhereToPublish.github.io.git"
+    "url": "git+https://forge.ird.fr/mivegec/tools/wheretopublish.git"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "type": "commonjs",
   "bugs": {
-    "url": "https://github.com/WhereToPublish/WhereToPublish.github.io/issues"
+    "url": "https://forge.ird.fr/mivegec/tools/wheretopublish/-/issues"
   },
-  "homepage": "https://github.com/WhereToPublish/WhereToPublish.github.io#readme",
+  "homepage": "https://forge.ird.fr/mivegec/tools/wheretopublish",
   "dependencies": {
     "jquery": "latest",
     "datatables.net": "latest",

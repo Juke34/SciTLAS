@@ -2,7 +2,7 @@ Je vais analyser la structure de cette application web pour comprendre son fonct
 ✓Explore Task — Explore application structure
 ↳ 26 toolcalls · 1m 1s
 ctrl+x down view subagents
-État des lieux de l'application "Where to Publish?"
+État des lieux de l'application "SciTLAS"
 📐 Architecture générale
 Application web statique (hébergement GitHub Pages) avec un pipeline ETL Python. Pas de serveur backend -- les données sont pré-calculées et servies en JSON statique.
 🔄 Flux de données complet

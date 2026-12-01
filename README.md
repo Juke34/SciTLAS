@@ -1,6 +1,6 @@
 [![CC BY 4.0][cc-by-shield]][cc-by]
 
-# Where to Publish?
+# SciTLAS
 
 An interactive database of for-profit and non-profit scientific journals in biology.
 
@@ -13,7 +13,7 @@ Each column's **Display source** menu controls which source values are shown.
 Select **Keep only rows with selected sources** to also filter that column to
 rows containing at least one selected, globally enabled source.
 
-Use **Download** to export the visible columns in TSV (default) or CSV format.
+Use **Download** to export the visible columns in TSV or CSV format.
 The **Show/Hide more columns** menu lists all columns; mandatory columns remain
 visible and cannot be unchecked.
 

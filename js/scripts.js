@@ -1,5 +1,5 @@
 /**
- * WhereToPublish - Journal Selection Tool
+ * SciTLAS - Journal Selection Tool
  *
  * Loads data from data/db.json (multi-source journal database).
  */
@@ -681,7 +681,7 @@ $(document).ready(function () {
     }
 
     function buildZeroRecordsMessage() {
-        const contributeLink = '<a href="https://github.com/WhereToPublish/WhereToPublish.github.io/wiki/4.-Contributing" target="_blank" rel="noopener noreferrer">contribute to the database</a>';
+        const contributeLink = '<a href="https://forge.ird.fr/mivegec/tools/wheretopublish" target="_blank" rel="noopener noreferrer">contribute to the database</a>';
         const label = currentDatasetLabel || 'current dataset';
         return 'No matching journals found.<br> Try adjusting your filters or <br>' + contributeLink + '.';
     }
@@ -1045,6 +1045,7 @@ $(document).ready(function () {
                 const upperBound = bins[i + 1] !== undefined ? bins[i + 1] : bins[i];
                 bar.attr('title', counts[i] + ' journals with APC between ' + bins[i] + '\u20ac and ' + upperBound + '\u20ac');
             }
+            bar.attr('tabindex', '0').attr('role', 'img').attr('aria-label', bar.attr('title'));
             if (counts[i] > 0) {
                 bar.append(
                     $('<div>')
@@ -1495,21 +1496,26 @@ $(document).ready(function () {
                     fixedHeader: window.innerWidth > FIXEDHEADER_BREAKPOINT,
                     buttons: [
                         {
-                            html: '<label class="download-format">Format <select id="downloadFormat"><option value="tsv">TSV</option><option value="csv">CSV</option></select></label>'
-                        },
-                        {
-                            extend: 'csvHtml5',
+                            extend: 'collection',
+                            className: 'buttons-download',
                             text: '<i class="fas fa-download"></i> Download',
-                            title: 'WhereToPublish',
-                            action: function (e, dt, node, config, callback) {
-                                const format = document.getElementById('downloadFormat').value;
-                                config.extension = '.' + format;
-                                config.fieldSeparator = format === 'tsv' ? '\t' : ',';
-                                $.fn.dataTable.ext.buttons.csvHtml5.action.call(this, e, dt, node, config, callback);
-                            },
-                            exportOptions: {
-                                columns: ':visible'
-                            }
+                            autoClose: true,
+                            buttons: [
+                                {
+                                    extend: 'csvHtml5',
+                                    text: 'TSV',
+                                    title: 'SciTLAS',
+                                    extension: '.tsv',
+                                    fieldSeparator: '\t',
+                                    exportOptions: {columns: ':visible'}
+                                },
+                                {
+                                    extend: 'csvHtml5',
+                                    text: 'CSV',
+                                    title: 'SciTLAS',
+                                    exportOptions: {columns: ':visible'}
+                                }
+                            ]
                         },
                         {
                             extend: 'colvis',
@@ -1695,11 +1701,13 @@ $(document).ready(function () {
                     rowCallback: function (row, data) {
                         const $row = $(row);
                         const publisherType = data[3];
+
+                        $row[0].className = $row[0].className.replace(/\b(predatory-for-profit-row|for-profit-row|for-profit-society-run-row|university-press-row|university-press-society-run-row|non-profit-row)\b/g, '').trim();
                         if (!publisherType) return;
 
-                        $row[0].className = $row[0].className.replace(/\b(for-profit-row|for-profit-society-run-row|university-press-row|university-press-society-run-row|non-profit-row)\b/g, '').trim();
-
-                        if (publisherType === 'For-profit') {
+                        if (publisherTypeFilterValue(publisherType) === 'Predatory For-profit') {
+                            $row.addClass('predatory-for-profit-row');
+                        } else if (publisherType === 'For-profit') {
                             $row.addClass('for-profit-row');
                         } else if (publisherType.startsWith('For-profit')) {
                             $row.addClass('for-profit-society-run-row');
@@ -1768,6 +1776,8 @@ $(document).ready(function () {
                         var table = this.api();
 
                         $('.dt-input').attr('placeholder', 'Search terms...');
+                        $('#tableSearch').empty().append($('#journalTable_wrapper .dt-search'));
+                        $('#tableSearch input').attr('aria-label', 'Search journals');
 
                         // Sync publisher and business model filter buttons with restored state
                         syncPublisherTypeFilterButtons(table);

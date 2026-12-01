@@ -6,7 +6,7 @@ Guidelines for AI agents working on this project.
 
 ## Project Overview
 
-**Where to Publish** — interactive database of for-profit and non-profit
+**SciTLAS** — interactive database of for-profit and non-profit
 scientific journals. Builds a master dataset from multiple external sources
 and serves it via a static website.
 
