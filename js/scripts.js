@@ -1502,7 +1502,15 @@ $(document).ready(function () {
                         {
                             extend: 'colvis',
                             text: '<i class="fas fa-columns"></i> Show/Hide more columns',
-                            columns: ':not(.noVis)',
+                            buttons: allHeadersText.map(function (header, index) {
+                                const mandatory = mandatoryHeaders.has(header);
+                                return {
+                                    extend: 'columnVisibility',
+                                    columns: index,
+                                    enabled: !mandatory,
+                                    ...(mandatory ? {attr: {'aria-disabled': 'true', title: 'This column is always visible'}} : {})
+                                };
+                            }),
                             postfixButtons: [
                                 {
                                     text: 'Reset columns',
@@ -1626,7 +1634,6 @@ $(document).ready(function () {
                         // display render (~7s for 46k rows). Plain string
                         // sorting on the raw data is much faster.
                         {targets: '_all', type: 'string'},
-                        {targets: [0, 3, 4, 5], className: 'noVis'},
                         {targets: 0, responsivePriority: 1},
                         {targets: 1, responsivePriority: 2},
                         {targets: 5, responsivePriority: 1000000},

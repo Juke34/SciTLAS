@@ -11,6 +11,8 @@ Select **Keep only rows with selected sources** to also filter that column to
 rows containing at least one selected, globally enabled source.
 
 Use **Download** to export the visible columns in TSV (default) or CSV format.
+The **Show/Hide more columns** menu lists all columns; mandatory columns remain
+visible and cannot be unchecked.
 
 ---
 ## Developer Documentation
