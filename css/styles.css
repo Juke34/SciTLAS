@@ -19,6 +19,26 @@ body {
     transition: all 0.3s ease;
 }
 
+.theme-controls {
+    display: flex;
+    justify-content: flex-end;
+}
+
+.theme-toggle {
+    padding: 6px 12px;
+    border: 1px solid #cbd5e0;
+    border-radius: 6px;
+    background: #f8fafc;
+    color: #2d3748;
+    font: inherit;
+    cursor: pointer;
+}
+
+.theme-toggle:focus-visible {
+    outline: 2px solid #3182ce;
+    outline-offset: 2px;
+}
+
 @media (max-width: 768px) {
     .container {
         width: 95%;
@@ -1141,4 +1161,166 @@ div.dtcc-dropdown div.dtcc-list button.dtcc-button:not(.dtcc-button_active) {
 /* Hover state for searchList items */
 div.dtcc-dropdown div.dtcc-list button.dtcc-button:not(.dtcc-button_active):hover {
     background-color: rgba(0, 0, 0, 0.05) !important;
+}
+
+html.dark {
+    color-scheme: dark;
+}
+
+html.dark body {
+    background: #101923;
+    color: #e2e8f0;
+}
+
+html.dark .container,
+html.dark .modal-content {
+    background: #182534;
+}
+
+html.dark h1,
+html.dark .modal h2 {
+    color: #e2efff;
+}
+
+html.dark .container > p,
+html.dark .value-mode-hint,
+html.dark .apc-value-label,
+html.dark .apc-histogram-label,
+html.dark .apc-range-labels,
+html.dark .cell-with-meta .cell-meta,
+html.dark .source-label,
+html.dark .modal p,
+html.dark #journalTable_wrapper .dt-info {
+    color: #c1cede;
+}
+
+html.dark a,
+html.dark table.dataTable td a {
+    color: #90caff;
+}
+
+html.dark .filters-column {
+    background: #223244;
+    border-color: #40546a;
+}
+
+html.dark .theme-toggle,
+html.dark .data-source-button:not(.active):not(.partial-active),
+html.dark .profit-status-button:not(.active),
+html.dark .business-model-button:not(.active),
+html.dark #journalTable_wrapper .buttons-html5,
+html.dark #journalTable_wrapper .buttons-colvis,
+html.dark .download-format select {
+    background: #293d51 !important;
+    border-color: #526a81;
+    color: #edf4fc;
+}
+
+html.dark .theme-toggle[aria-pressed='true'] {
+    border-color: #90caff;
+    color: #b7dcff;
+}
+
+html.dark .dt-button--reset {
+    background: #293d51 !important;
+    border-color: #526a81 !important;
+    color: #edf4fc !important;
+}
+
+html.dark #nonProfitPublishers:not(.active) {
+    background: #245142 !important;
+}
+
+html.dark #universityPressPublishers:not(.active) {
+    background: #24536a !important;
+}
+
+html.dark #forProfitPublishers:not(.active),
+html.dark #predatoryForProfitPublishers:not(.active) {
+    background: #673947 !important;
+}
+
+html.dark #goldOABusinessModel:not(.active) {
+    background: #62552b !important;
+}
+
+html.dark #diamondOABusinessModel:not(.active),
+html.dark #hybridBusinessModel:not(.active),
+html.dark #subscriptionBusinessModel:not(.active),
+html.dark #s2oBusinessModel:not(.active) {
+    background: #39466a !important;
+}
+
+html.dark table.dataTable th,
+html.dark table.dataTable td {
+    border-color: #40546a;
+}
+
+html.dark table.dataTable tbody tr {
+    background-color: #182534;
+    color: #e2e8f0;
+}
+
+html.dark table.dataTable tbody tr:nth-child(even) {
+    background-color: #1e2d3e;
+}
+
+html.dark table.dataTable tbody tr.for-profit-row,
+html.dark table.dataTable tbody tr.for-profit-society-run-row {
+    background-color: #482b36;
+}
+
+html.dark table.dataTable tbody tr.university-press-row,
+html.dark table.dataTable tbody tr.university-press-society-run-row {
+    background-color: #1e4051;
+}
+
+html.dark table.dataTable tbody tr.non-profit-row {
+    background-color: #1d4037;
+}
+
+html.dark table.dataTable tbody tr:hover {
+    background-color: #36506b;
+}
+
+html.dark #journalTable_wrapper .dt-input,
+html.dark #journalTable_wrapper select {
+    background-color: #223244;
+    border-color: #526a81;
+    color: #edf4fc;
+}
+
+html.dark .modal .close-modal:hover {
+    color: #edf4fc;
+}
+
+html.dark .tippy-box[data-theme~='light-border'] {
+    background: #293d51;
+    border-color: #526a81;
+    color: #edf4fc;
+}
+
+html.dark .tippy-box[data-theme~='light-border'][data-placement^='top'] > .tippy-arrow::before {
+    border-top-color: #526a81;
+}
+
+html.dark .tippy-box[data-theme~='light-border'][data-placement^='bottom'] > .tippy-arrow::before {
+    border-bottom-color: #526a81;
+}
+
+html.dark .tippy-box[data-theme~='light-border'][data-placement^='left'] > .tippy-arrow::before {
+    border-left-color: #526a81;
+}
+
+html.dark .tippy-box[data-theme~='light-border'][data-placement^='right'] > .tippy-arrow::before {
+    border-right-color: #526a81;
+}
+
+html.dark div.dtcc-dropdown div.dtcc-list button.dtcc-button:not(.dtcc-button_active) {
+    background: #263a4d !important;
+    color: #edf4fc !important;
+}
+
+html.dark div.dtcc-dropdown div.dtcc-list button.dtcc-button:not(.dtcc-button_active):hover {
+    background: #36506b !important;
 }

@@ -335,6 +335,18 @@ function renderHeaders(headers) {
 }
 
 $(document).ready(function () {
+    const themeToggle = document.getElementById('themeToggle');
+    themeToggle.setAttribute('aria-pressed', String(document.documentElement.classList.contains('dark')));
+    themeToggle.addEventListener('click', function () {
+        const dark = document.documentElement.classList.toggle('dark');
+        themeToggle.setAttribute('aria-pressed', String(dark));
+        try {
+            localStorage.setItem('wtp_theme', dark ? 'dark' : 'light');
+        } catch (error) {
+            console.warn('Could not save theme preference:', error);
+        }
+    });
+
     const DATA_SOURCE = 'data/db.json';
     const DEFAULT_DATA_SOURCE = DATA_SOURCE;
     let dataTable;
