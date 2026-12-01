@@ -133,6 +133,15 @@ table.dataTable {
     table-layout: auto;
 }
 
+.table-scrollbar {
+    overflow-x: auto;
+    height: 16px;
+}
+
+.table-scrollbar > div {
+    height: 1px;
+}
+
 table.dataTable th, table.dataTable td {
     white-space: normal;
     padding: 12px 15px;

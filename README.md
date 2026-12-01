@@ -15,7 +15,8 @@ rows containing at least one selected, globally enabled source.
 
 Use **Download** to export the visible columns in TSV or CSV format.
 The **Show/Hide more columns** menu lists all columns; mandatory columns remain
-visible and cannot be unchecked.
+visible and cannot be unchecked. On narrow screens, use the horizontal
+scrollbar above the table to see all selected columns.
 
 ## Contributing
 
@@ -56,7 +57,7 @@ with its name, ISSN and supporting source rather than adding a standalone entry.
 ### Technology Stack
 
 - **Frontend**: HTML, CSS, JavaScript
-- **Libraries**: [DataTables](https://datatables.net/) with extensions (responsive, buttons, column visibility, fixed header)
+- **Libraries**: [DataTables](https://datatables.net/) with extensions (buttons, column visibility, fixed header)
 - **Data Processing**: Python 3 with [Polars](https://pola.rs/)
 - **Hosting**: Git Pages
 

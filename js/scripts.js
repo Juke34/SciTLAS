@@ -1325,13 +1325,6 @@ $(document).ready(function () {
                     }
                 } catch (e) { /* FixedHeader cleanup failed - continue */ }
 
-                try {
-                    $(window).off('resize.dtr orientationchange.dtr');
-                    dataTable.off('.dtr');
-                    $(dataTable.table().body()).off('.dtr');
-                    $(dataTable.table().node()).removeClass('dtr-inline collapsed');
-                } catch (e) { /* Responsive cleanup failed - continue */ }
-
                 dataTable.destroy(false);
                 $('#journalTable tbody').empty();
             }
@@ -1445,9 +1438,10 @@ $(document).ready(function () {
                 ];
 
                 console.time('DataTable initialization');
+                $('#journalTable').show();
                 dataTable = $('#journalTable').DataTable({
                     data: tableData,
-                    scrollX: false,
+                    scrollX: true,
                     paging: true,
                     pageLength: 1000,
                     lengthMenu: [1000, 2500, 5000, 10000],
@@ -1463,7 +1457,7 @@ $(document).ready(function () {
                         handler: false
                     },
                     info: true,
-                    dom: '<"top-row"Bflitp>rt<"bottom-row"lp><"clear">',
+                    dom: '<"top-row"Bflip>rt<"bottom-row"lp><"clear">',
                     footerCallback: function (row, data, start, end, display) {
                         $(row).find('td').css('text-align', 'center');
                         $(row).find('td').html('');
@@ -1640,7 +1634,6 @@ $(document).ready(function () {
                         }
                     },
                     autoWidth: true,
-                    responsive: true,
                     columnDefs: [
                         {
                             targets: 3,
@@ -1656,10 +1649,6 @@ $(document).ready(function () {
                         // display render (~7s for 46k rows). Plain string
                         // sorting on the raw data is much faster.
                         {targets: '_all', type: 'string'},
-                        {targets: 0, responsivePriority: 1},
-                        {targets: 1, responsivePriority: 2},
-                        {targets: 5, responsivePriority: 1000000},
-                        {targets: [3, 4], responsivePriority: 10000000},
                         {
                             targets: '_all',
                             render: function (data, type, row, meta) {
@@ -1780,6 +1769,28 @@ $(document).ready(function () {
                         $('#tableSearch').empty().append($('#journalTable_wrapper .dt-search'));
                         $('#tableSearch input').attr('aria-label', 'Search journals');
 
+                        const scrollBody = table.table().node().closest('.dt-scroll-body');
+                        const topScroll = document.createElement('div');
+                        const scrollTrack = document.createElement('div');
+                        topScroll.className = 'table-scrollbar';
+                        topScroll.setAttribute('tabindex', '0');
+                        topScroll.setAttribute('role', 'region');
+                        topScroll.setAttribute('aria-label', 'Scroll table horizontally');
+                        topScroll.appendChild(scrollTrack);
+                        scrollBody.closest('.dt-scroll').before(topScroll);
+                        topScroll.addEventListener('scroll', () => { scrollBody.scrollLeft = topScroll.scrollLeft; });
+                        scrollBody.addEventListener('scroll', () => { topScroll.scrollLeft = scrollBody.scrollLeft; });
+                        const scrollObserver = new ResizeObserver(() => {
+                            scrollTrack.style.width = scrollBody.scrollWidth + 'px';
+                            topScroll.hidden = scrollBody.scrollWidth <= scrollBody.clientWidth;
+                        });
+                        scrollObserver.observe(scrollBody);
+                        scrollObserver.observe(table.table().node());
+                        table.on('destroy.dt', () => {
+                            scrollObserver.disconnect();
+                            topScroll.remove();
+                        });
+
                         // Sync publisher and business model filter buttons with restored state
                         syncPublisherTypeFilterButtons(table);
                         const publisherSearchButton = table.column(3).header()
@@ -1819,7 +1830,7 @@ $(document).ready(function () {
                         };
                         $(window).on('resize', fixedHeaderResizeHandler);
 
-                        table.columns.adjust().responsive.recalc();
+                        table.columns.adjust();
                         console.timeEnd('initComplete callback');
                         console.time('afterInitComplete insideInit');
                         console.time('postInit show');
