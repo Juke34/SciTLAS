@@ -53,6 +53,9 @@ let activeSources = new Set();
 // If a column is NOT in this map, it uses global activeSources.
 let perColumnSourceFilters = {};
 
+// Columns where the source selection also filters rows.
+let sourceFilteredColumns = new Set();
+
 // Sources that are globally disabled but re-enabled in one or more columns.
 let partiallyActiveSources = new Set();
 
@@ -372,6 +375,8 @@ $(document).ready(function () {
                 btns[i].active(selectedSources.has(btns[i].value()));
             }
             cl._updateCount();
+            const rowFilter = cl.element().querySelector('.source-row-filter input');
+            if (rowFilter) rowFilter.checked = sourceFilteredColumns.has(Number(colKey));
         }
     }
 
@@ -401,7 +406,7 @@ $(document).ready(function () {
                 search: false,
                 select: true,
                 sources: [],
-                title: 'Filter by source'
+                title: 'Display source'
             },
             init: function (config) {
                 const dt = this.dt();
@@ -444,6 +449,21 @@ $(document).ready(function () {
                         active: getColumnSourceSelection(colIndex).has(source)
                     };
                 }));
+                const rowFilterLabel = document.createElement('label');
+                rowFilterLabel.className = 'source-row-filter';
+                const rowFilterInput = document.createElement('input');
+                rowFilterInput.type = 'checkbox';
+                rowFilterInput.checked = sourceFilteredColumns.has(colIndex);
+                rowFilterInput.addEventListener('change', function () {
+                    if (this.checked) {
+                        sourceFilteredColumns.add(colIndex);
+                    } else {
+                        sourceFilteredColumns.delete(colIndex);
+                    }
+                    dt.draw(false);
+                });
+                rowFilterLabel.append(rowFilterInput, document.createTextNode(' Keep only rows with selected sources'));
+                checkList.element().append(rowFilterLabel);
                 // Store reference so global toggle can sync checkboxes
                 columnSourceFilterCheckLists[colIndex] = checkList;
                 // Restore this column's source selection after DataTables restores its saved state.
@@ -1309,14 +1329,16 @@ $(document).ready(function () {
                     const row = settings.aoData[dataIndex] ? settings.aoData[dataIndex]._aData : null;
                     if (!row || !row.__sourceData) return true;
                     const journalSourceData = (row.__sourceData || [])[0] || [];
-                    const journalColumnFilter = perColumnSourceFilters && perColumnSourceFilters[0];
-                    return journalSourceData.some(function (entry) {
-                        if (journalColumnFilter) {
-                            if (journalColumnFilter.size === 0) return false;
-                            return journalColumnFilter.has(entry.source) && activeSources.has(entry.source);
+                    if (!journalSourceData.some(entry => activeSources.has(entry.source))) return false;
+                    for (const colIndex of sourceFilteredColumns) {
+                        const selected = getColumnSourceSelection(colIndex);
+                        const entries = row.__sourceData[colIndex] || [];
+                        if (!entries.some(entry => entry.source && entry.value !== '' &&
+                            selected.has(entry.source) && activeSources.has(entry.source))) {
+                            return false;
                         }
-                        return activeSources.has(entry.source);
-                    });
+                    }
+                    return true;
                 });
                 // Register APC search filter
                 $.fn.dataTableExt.search.push(function (settings, data, dataIndex) {
@@ -1392,7 +1414,7 @@ $(document).ready(function () {
                         content: [{
                             extend: 'columnSourceFilter',
                             sources: allDataSources,
-                            title: 'Filter by source'
+                            title: 'Display source'
                         }]
                     },
                     {
@@ -1499,6 +1521,7 @@ $(document).ready(function () {
                             action: function (e, dt) {
                                 // Clear per-column source overrides
                                 perColumnSourceFilters = {};
+                                sourceFilteredColumns.clear();
                                 activeFieldSources = new Set();
                                 // Re-enable all sources globally
                                 activeSources = new Set(allDataSources);
@@ -1703,7 +1726,7 @@ $(document).ready(function () {
                                 var hasSourceFilter = effectiveColumnSources instanceof Set &&
                                     (effectiveColumnSources.size !== baselineSources.size ||
                                         Array.from(effectiveColumnSources).some(source => !baselineSources.has(source)));
-                                sourceBtn.classList.toggle('dtcc-filter-active', hasSourceFilter);
+                                sourceBtn.classList.toggle('dtcc-filter-active', hasSourceFilter || sourceFilteredColumns.has(index));
                             }
                         });
                         console.timeEnd('drawCallback');

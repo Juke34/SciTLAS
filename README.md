@@ -6,6 +6,10 @@ An interactive database of for-profit and non-profit scientific journals in biol
 
 🌐 **Website**: [xxx](xxx)
 
+Each column's **Display source** menu controls which source values are shown.
+Select **Keep only rows with selected sources** to also filter that column to
+rows containing at least one selected, globally enabled source.
+
 ---
 ## Developer Documentation
 

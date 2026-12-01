@@ -1078,6 +1078,16 @@ p.modal-trigger:after {
     opacity: 1 !important;
 }
 
+.source-row-filter {
+    display: flex;
+    align-items: center;
+    gap: 0.4em;
+    padding: 0.5em;
+    border-top: 1px solid #ddd;
+    font: 0.833333em Arial, sans-serif;
+    cursor: pointer;
+}
+
 /* Custom styling for searchList ColControl dropdowns */
 /* The dropdown wrapping searchList now has class dtcc-button_searchList */
 
