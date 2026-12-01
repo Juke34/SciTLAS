@@ -47,7 +47,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from build_dataset import clean_string, norm_name, normalize_publisher  # noqa: E402
+from libraries import clean_string, norm_name, normalize_publisher  # noqa: E402
 
 
 def get_yaml():

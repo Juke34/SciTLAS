@@ -168,15 +168,40 @@ Each external source is described by a block with:
 
 - `date` — snapshot date (update this when you re-download the source)
 - `file` — path to the raw file in `data/data_raw/`
+- `sample_file` — optional fixture path used for that source by `--sample`
+- `sample_issn_type_file` — optional Scimago ISSN lookup fixture for `--sample`
 - `separator` / `encoding` — CSV options
-- `columns` — mapping of source column names → canonical names
+- `columns` — mapping of source column names → exact output target names
 
-Column matching is case-insensitive. Only columns listed in `columns` are loaded;
-source transforms therefore use named, mapped columns rather than relying on CSV
-column positions. Shared fields (APC in euros, ISSNs, publisher, country,
-institution, website, and Scimago rank) are parsed and normalized once by the
-common loader. Source-specific rules are limited to data that has different
-meaning or aggregation rules between sources.
+Column matching is case-, space- and underscore-insensitive (`APC_EUR`, `apc eur` and
+`Apc Eur` are the same column). Target names are used exactly as written. Public
+targets from `columns`, `static_fields`, and source hooks are included with their
+source only when listed in `frontend.columns`; targets prefixed with `_` are
+private to the loader. The build warns about frontend fields not defined by any
+configured source and public source targets not listed in the frontend.
+Optional missing CSV columns produce a warning; missing columns required by a
+source hook stop the build.
+
+Field processing is configured on the `frontend.columns` entry. `type` is `text` (default), `integer`,
+`float`, or `categorical`. An optional `parser` interprets the raw value before
+conversion. For example:
+
+```yaml
+frontend:
+  columns:
+    - field: apc_euros
+      type: integer
+      parser: euros
+      display: "APC (€)"
+```
+
+Parsers are `euros`, `decimal`, `issn`, `publisher`, `country`, `institution`,
+`url`, and `pci_partner`. Categorical values have their first letter uppercased.
+Source-specific logic lives in `SOURCE_HOOKS`; its required target names and
+derived outputs are declared in `HOOK_REQUIRED` and `HOOK_OUTPUTS`. Update those
+contracts and the hook together if a required target changes.
+Manual fields no longer listed in the frontend are excluded on rebuild; the
+builder warns when it finds such overrides.
 
 Example (OpenAPC):
 
@@ -193,8 +218,8 @@ openapc:
     "issn_print":         issn_p
     "issn_electronic":    issn_e
     "issn_l":             issn_l
-    "period":             period
-    "is_hybrid":          is_hybrid
+    "period":             _period
+    "is_hybrid":          _is_hybrid
 ```
 
 Columns mapped to names prefixed with `_` are temporary inputs for source

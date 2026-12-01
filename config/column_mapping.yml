@@ -14,8 +14,9 @@
 #   - mandatory: true = column cannot be hidden by the user
 #   - default_visible: true = column is visible on initial page load
 #
-# All columns listed here are included in the output. Columns not listed are excluded.
-# To add/remove/reorder columns, edit this list and run `pixi run build-dataset`.
+# Targets starting with "_" are private and excluded from the output.
+# Public targets are included only when listed under frontend.columns.
+# `type` describes the output; `parser`, when present, interprets raw values.
 frontend:
   columns:
     - field: journal
@@ -23,77 +24,114 @@ frontend:
       tooltip: "Official journal names might differ from the name on the list."
       mandatory: true
       default_visible: true
+    # DOAJ hook transforms Subjects (field) into sub-fields.
     - field: field
+      type: categorical
       display: "FIELD"
       tooltip: "Scientific field(s) of the journal (use the dropdown above the column to select the source)"
       mandatory: false
       default_visible: true
+    # OpenAPC and APC Dataverse hooks aggregate Publisher by journal and year.
     - field: publisher
+      parser: publisher
       display: "Publisher"
       tooltip: "The company or organization that publishes the journal."
       mandatory: false
       default_visible: true
     - field: publisher_type
+      type: categorical
       display: "Publisher Type"
       tooltip: "Main: For-profit, Non-profit, or University Press."
       mandatory: true
       default_visible: true
+    # Hook-derived: OpenAPC is_hybrid (_is_hybrid), Scimago Open Access
+    # and Open Access Diamond (_open_access, _open_access_diamond), and
+    # APC Dataverse OA_status (_oa_status).
     - field: business_model
+      type: categorical
       display: "Business Model"
       tooltip: "Revenue model of the publisher: Subscription, Hybrid, OA (Open Access), or OA Diamond (free for authors and readers)"
       mandatory: true
       default_visible: true
+    # OpenAPC hook averages euro in the latest period; APC Dataverse hook
+    # averages positive APC_EUR over the latest five-year APC_year window
+    # after filtering for APC_provided=yes.
     - field: apc_euros
+      type: integer
+      parser: euros
       display: "APC (\u20ac)"
       tooltip: "Article Processing Charges in euros (most recent year based on OpenAPC)"
       mandatory: false
       default_visible: true
     - field: country
+      parser: country
       display: "Country (Publisher)"
       tooltip: "Country where the publisher is headquartered"
       mandatory: false
       default_visible: false
     - field: institution
+      parser: institution
       display: "Institution"
       tooltip: "The scientific society, university, or government institution associated with the journal, if any."
       mandatory: false
       default_visible: false
     - field: institution_type
+      type: categorical
       display: "Institution Type"
       tooltip: "The type of associated institution: Society/Association, University/Government, or Museum"
       mandatory: false
       default_visible: false
     - field: website
+      parser: url
       display: "Website"
       tooltip: "Link to the journal's official website"
       mandatory: false
       default_visible: false
-    - field: scimago rank
+    - field: scimago_rank
+      type: float
+      parser: decimal
       display: "SJR"
       tooltip: "Scimago Journal Rank (SJR): >1.0 = above average citation potential"
       mandatory: false
       default_visible: false
-    - field: h index
+    - field: quartile
+      type: categorical
+      display: "Quartile"
+      tooltip: "Scimago's best journal quartile"
+      mandatory: false
+      default_visible: false
+    - field: h_index
+      type: integer
       display: "H Index"
       tooltip: "Journal H-index: h papers from that journal were cited at least h times"
       mandatory: false
       default_visible: true
     - field: pci_partner
+      parser: pci_partner
       display: "PCI Partner"
       tooltip: "Partner of Peer Community In (free preprint peer review)"
       mandatory: false
       default_visible: false
+    # Scimago derives this from Issn (_issn) and the ISSN type lookup;
+    # OpenAPC selects the first non-null issn_electronic in the latest period.
     - field: issn_e
+      parser: issn
       display: "e-ISSN"
       tooltip: "Electronic ISSN (e-ISSN) of the journal"
       mandatory: false
       default_visible: false
+    # Scimago derives this from Issn (_issn) and the ISSN type lookup;
+    # OpenAPC selects the first non-null issn_print in the latest period.
     - field: issn_p
+      parser: issn
       display: "p-ISSN"
       tooltip: "Print ISSN (p-ISSN) of the journal"
       mandatory: false
       default_visible: false
+    # Scimago derives this from Issn (_issn) and the ISSN type lookup;
+    # OpenAPC selects the first non-null issn_l in the latest period.
     - field: issn_l
+      parser: issn
       display: "ISSN-L"
       tooltip: "Linking ISSN (ISSN-L) of the journal"
       mandatory: false
@@ -101,8 +139,8 @@ frontend:
 
 # Column matching rules:
 #   - Column names in the `columns:` section use the ORIGINAL CSV column names
-#     (with original casing). These are matched case-insensitively after
-#     `load_raw_source()` lowercases all CSV column names in each DataFrame.
+#     (with original casing). Case and non-alphanumeric characters are ignored.
+#   - Target names are used exactly as written. Prefix hook-only targets with `_`.
 #
 # Two mapping formats are supported:
 #
@@ -154,6 +192,7 @@ sources:
     enabled: true
     date: ""           # e.g. "2026-01-10" — update when re-downloaded
     file: data/data_raw/doaj/DOAJ.csv.gz
+    sample_file: tests/fixtures/doaj_sample.csv
     separator: ","
     encoding: "utf-8"
     columns:
@@ -173,6 +212,7 @@ sources:
     enabled: true
     date: ""
     file: data/data_raw/openapc/openapc.csv.gz
+    sample_file: tests/fixtures/openapc_sample.csv
     separator: ","
     encoding: "utf-8"
     columns:
@@ -182,8 +222,8 @@ sources:
       "issn_print":           issn_p
       "issn_electronic":      issn_e
       "issn_l":                issn_l
-      "period":                period
-      "is_hybrid":            is_hybrid
+      "period":                _period
+      "is_hybrid":            _is_hybrid
 
   # Scimago columns: %Female, Areas, Categories, Citable Docs. (3years), Citations /
   # Doc. (2years), Country, Coverage, H index, Issn, Open Access, Open Access Diamond,
@@ -194,14 +234,16 @@ sources:
     enabled: true
     date: ""
     file: data/data_raw/scimago/scimagojr 2025.csv.gz
+    sample_file: tests/fixtures/scimago_sample.csv
     separator: ";"
     encoding: "utf-8"
     issn_type_file: data/data_raw/scimago/ISSN_type.csv.gz
+    sample_issn_type_file: tests/fixtures/ISSN_type_sample.csv
     columns:
       "Title":                  journal
       "Publisher":               publisher
       "Country":                 country
-      "SJR":                    scimago rank
+      "SJR":                    scimago_rank
       "SJR Best Quartile":      quartile
       "H index":                 h_index
       "Areas":                  field
@@ -219,6 +261,7 @@ sources:
     enabled: true
     date: ""
     file: data/data_raw/pci_friendly/PCI_friendly.csv.gz
+    sample_file: tests/fixtures/pci_friendly_sample.csv
     separator: ","
     encoding: "utf-8"
     columns:
@@ -234,15 +277,16 @@ sources:
     enabled: true
     date: ""
     file: data/data_raw/apc_dataverse/APCdataset-annualAPCs_Published-v1.txt.gz
+    sample_file: tests/fixtures/apc_dataverse_sample.csv
     separator: "\t"
     encoding: "utf8-lossy"
     columns:
       "Journal":        journal
       "Publisher":      publisher
       "APC_EUR":        apc_euros
-      "OA_status":      oa_status
-      "APC_provided":   apc_provided
-      "APC_year":       apc_year
+      "OA_status":      _oa_status
+      "APC_provided":   _apc_provided
+      "APC_year":       _apc_year
 
 
   # Daphnee columns: APC €uros, Business model, Field, Institution, Institution type,
@@ -251,6 +295,7 @@ sources:
     enabled: true
     date: ""
     file: data/data_raw/daphnee/dafnee.csv.gz
+    sample_file: tests/fixtures/daphnee_sample.csv
     separator: ","
     encoding: "utf-8"
     columns:
@@ -262,7 +307,7 @@ sources:
       "Field":                field
       "PCI partner":          pci_partner
       "APC €uros":            apc_euros
-      "Scimago Rank":         scimago rank
+      "Scimago Rank":         scimago_rank
       "Publisher type":
         target: publisher_type
         value_replacements:

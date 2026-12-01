@@ -84,9 +84,10 @@ external URLs ──→ download_external_data.py ──→ data/data_raw/
 | Script | Purpose |
 |--------|---------|
 | `scripts/download_external_data.py` | Downloads external sources per `data_resources.yml` |
-| `scripts/build_dataset.py` | Loads raw data, transforms, merges, writes `db.yml` + `db.json` |
+| `scripts/build_dataset.py` | Merges loaded sources, preserves manual overrides, writes `db.yml` + `db.json` |
+| `scripts/loaders.py` | Generic `load_source` driven by the YAML config + `SOURCE_HOOKS` for source-specific logic |
 | `scripts/Scimago_ISSN_type.py` | Classifies Scimago ISSNs via ISSN Portal API (cached in `ISSN_type.csv.gz`) |
-| `scripts/libraries.py` | Shared utility functions: formatting, normalization, loading |
+| `scripts/libraries.py` | Shared utility functions: key matching, formatting, normalization, loading |
 | `scripts/convert_yml_to_json.py` | Converts `db.yml` to `db.json` |
 
 ---
@@ -98,7 +99,7 @@ Each external source has a block with:
 - `date` — snapshot date (update when re-downloading)
 - `file` — path to raw file under `data/data_raw/`
 - `separator` / `encoding` — CSV parsing options
-- `columns` — maps source column names → canonical field names
+- `columns` — maps source column names → exact target names
 - `static_fields` — constant values injected into every row
 
 ### Format for value replacements
@@ -111,15 +112,17 @@ Each external source has a block with:
     "subscribe_to_open": "S2O"
 ```
 
-### Canonical field names
+Public targets are included with their source only if listed in `frontend.columns`.
+Private targets (prefixed with `_`) are used internally and not written to output.
+The build warns about frontend fields undefined by any configured source, source
+targets not listed in the frontend, and excluded manual fields. `journal` is the
+required merge key.
 
-```
-journal, issn_e, issn_p, issn_l, publisher, country, website,
-institution, apc_euros, business_model, scimago_rank,
-quartile, h_index, pci_partner, field, period, is_hybrid
-```
-
-Private columns (prefixed with `_`) are used internally and not written to output.
+Configure processing on each `frontend.columns` entry. `type` is `text` (default), `categorical`, `integer`,
+or `float`; `parser` optionally selects `euros`, `decimal`, `issn`, `publisher`,
+`country`, `institution`, `url`, or `pci_partner`. For example, `apc_euros` has
+`type: integer` and `parser: euros`. Hook input and output contracts are declared
+in `HOOK_REQUIRED`, `HOOK_SETTINGS`, and `HOOK_OUTPUTS` in `scripts/loaders.py`.
 
 ### Output format (`data/db.yml`)
 
@@ -171,7 +174,7 @@ All functions handle `None` input gracefully (return `None`, `""`, or empty stri
 | `format_APC(apc)` | Extract integer from APC string (e.g. "1000 EUR" → "1000") |
 | `format_Scimago_Rank(df, col)` | Convert rank column to float |
 | `normalize_publisher(name)` | Map variants to canonical names (Elsevier, Springer Nature, etc.) |
-| `standardize_country_name(name)` | Map to standard abbreviations (USA, UK, etc.) |
+| `standardize_country_name(name)` | Title-case country names (with lowercase "of"); preserve special aliases (USA, UK, etc.) |
 | `normalize_institution(name)` | Strip and clean institution name |
 
 ---
@@ -259,11 +262,10 @@ pixi run preview                      # Full setup + serve (one-command dev loop
 
 1. Download the raw CSV to `data/data_raw/<source>/<filename>` (both `.csv` and `.csv.gz`)
 2. Add a block to `config/column_mapping.yml` with source config
-3. Add a loader function `load_<source>(src_cfg)` in `scripts/build_dataset.py`
-4. Register it in the `LOADERS` dict
-5. Create sample fixture in `tests/fixtures/<source>_sample.csv` (5% random sample)
-6. Add tests in `tests/test_loaders.py`
-7. Update `ISSN_type.csv.gz` if the source has ISSNs that need classification
+3. If the source needs specific handling, register a hook in `SOURCE_HOOKS` and declare its required inputs, field settings and outputs in the corresponding hook contracts.
+4. Create a sample fixture in `tests/fixtures/<source>_sample.csv` (5% random sample).
+5. Add tests in `tests/test_loaders.py`.
+6. Update `ISSN_type.csv.gz` if the source has ISSNs that need classification.
 
 ### Updating manual values
 
@@ -289,7 +291,9 @@ In `config/column_mapping.yml`, use the nested column format:
     "old_value": "new_value"
 ```
 
-Replacements are applied case-insensitively after lowercasing.
+Replacements are matched case-insensitively (trimmed, lowercased). Categorical fields
+(`business_model`, `publisher_type`, `institution_type`, `quartile`, `field`) are then
+standardized: first letter uppercased, the rest left untouched.
 
 ### Updating a source snapshot
 
@@ -306,9 +310,10 @@ Replacements are applied case-insensitively after lowercasing.
 All raw files are gzip-compressed (`.csv.gz`) in `data/data_raw/`.
 Each source folder also has an uncompressed copy.
 
-Columns are **lowercased** during `load_raw_source()` before any mapping
-is applied. Column names in the config YAML use original casing (matched
-case-insensitively).
+CSV headers and YAML `columns` keys are matched with `normalize_key` (lowercase,
+alphanumerics only). Target names are used exactly as written. Hook-required target
+names are validated before building. Manual values stored in `db.yml` under an
+older field spelling are matched on read.
 
 ### Output files
 
