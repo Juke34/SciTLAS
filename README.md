@@ -2,12 +2,9 @@
 
 # SciTLAS
 
-An interactive database of for-profit and non-profit scientific journals in biology.
+A transparent and interactive database for exploring the scientific publishing landscape.
 
-🌐 **Website**: [xxx](xxx)
-
-Use **Dark mode** to switch between light and dark themes. Your choice is saved
-in your browser.
+🌐 **Website**: [https://itrop.pages.ird.fr/tools/scitlas/](https://itrop.pages.ird.fr/tools/scitlas/)
 
 Each column's **Display source** menu controls which source values are shown.
 Select **Keep only rows with selected sources** to also filter that column to
