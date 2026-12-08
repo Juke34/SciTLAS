@@ -356,7 +356,11 @@ The full dataset is available under `data/data_raw/` for reference.
 
 ## Acknowledgements
 
-Based on the work made at https://github.com/WhereToPublish/WhereToPublish.github.io
+SciTLAS builds upon the original [WhereToPublish project](https://github.com/WhereToPublish/WhereToPublish.github.io), retaining and adapting selected components while introducing substantial new developments.
+
+Its main contributions include a configurable multi-source data integration framework, YAML-based resource and column mapping configurations, dedicated data loading and harmonisation workflows, community-driven data contributions, and a reproducible computational environment based on Pixi, automated workflows and tests. The user interface was also extended to support source-aware exploration and filtering.
+
+These developments substantially extend the original project's architecture, data management capabilities and functionality, establishing SciTLAS as a distinct evolution of WhereToPublish.
 
 [cc-by]: https://creativecommons.org/licenses/by/4.0/
 [cc-by-shield]: https://img.shields.io/badge/License-CC%20BY-blue.svg
