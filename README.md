@@ -4,7 +4,7 @@
 
 A transparent and interactive database for exploring the scientific publishing landscape.
 
-🌐 **Website**: [https://itrop.pages.ird.fr/tools/scitlas/](https://itrop.pages.ird.fr/tools/scitlas/)
+🌐 **Website**: [https://itrop.pages.ird.fr/tools/scitlas/](https://itrop.pages.ird.fr/tools/scitlas/) or [https://juke34.github.io/scitlas/](https://juke34.github.io/scitlas/)
 
 Each column's **Display source** menu controls which source values are shown.
 Select **Keep only rows with selected sources** to also filter that column to
